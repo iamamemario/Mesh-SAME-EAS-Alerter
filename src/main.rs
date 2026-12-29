@@ -8,7 +8,9 @@ mod feedback;
 mod health;
 mod history;
 mod mesh;
+mod meshcore;
 mod preview;
+mod radio;
 mod record;
 mod reload;
 mod sources;
@@ -45,7 +47,11 @@ fn main() -> Result<()> {
     let args = reload::initialize(Args::parse())?;
     ensure!(
         !args.track_delivery || args.tcp().is_some(),
-        "--track-delivery requires --host or --meshtasticd"
+        "--track-delivery requires a Meshtastic --host or --meshtasticd"
+    );
+    ensure!(
+        args.distinct_radios(),
+        "two USB radios need both --port and --meshcore-port"
     );
     for (i, (channel, _)) in args.channel_policy.iter().enumerate() {
         ensure!(
@@ -54,7 +60,9 @@ fn main() -> Result<()> {
         );
     }
     if args.active {
-        history::History::load(&args).display();
+        for network in radio::Network::ALL {
+            history::History::load(&args, network).display();
+        }
         return Ok(());
     }
     ensure!(!io::stdin().is_terminal(), "pipe raw PCM audio to stdin");

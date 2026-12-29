@@ -83,7 +83,7 @@ class Dashboard(unittest.TestCase):
         import gzip
         with dashboard("--test-channel", "1") as (proc, read):
             body = read("", **{"Accept-Encoding": "gzip"})
-            self.assertLess(len(body), 16 * 1024)
+            self.assertLess(len(body), 20 * 1024)
             self.assertEqual(gzip.decompress(body), read(""))
             data = fixture()
             proc.stdin.write(data)

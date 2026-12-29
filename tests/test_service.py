@@ -100,3 +100,34 @@ class Service(unittest.TestCase):
             result = subprocess.check_output([LAUNCHER], env=env, text=True)
             self.assertIn("--record-dir", result)
             self.assertNotIn("--transcribe", result)
+
+    def test_network_choice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, body in [("rtl_fm", "echo audio"), (APP, 'cat; printf "%s " "$@"')]:
+                path = Path(folder) / name
+                path.write_text("#!/bin/sh\n" + body + "\n")
+                path.chmod(0o755)
+            base = {"PATH": folder + ":/bin:/usr/bin", "FREQUENCY_HZ": "162550000", "PACKET_BYTES": "200"}
+
+            def flags(**env):
+                return subprocess.check_output([LAUNCHER], env={**base, **env}, text=True)
+
+            out = flags(NETWORK="meshcore", MESHCORE_PORT="/dev/ttyACM0", MESHCORE_CHANNEL="0,2",
+                        MESHCORE_CRITICAL_CHANNEL="5", TRACK_DELIVERY="1")
+            self.assertIn("--meshcore-port /dev/ttyACM0 --alert-channel none", out)
+            self.assertIn("--network meshcore --meshcore-channel 0,2 --meshcore-critical-channel 5", out)
+            self.assertNotIn("--meshtasticd", out)
+            self.assertNotIn("--track-delivery", out)
+            out = flags(NETWORK="both", ALERT_CHANNEL="1", CRITICAL_CHANNEL="3", MESHTASTIC_LINK="usb",
+                        MESHTASTIC_PORT="/dev/ttyUSB0", MESHCORE_LINK="tcp", MESHCORE_ADDRESS="node:5000",
+                        MESHCORE_CHANNEL="")
+            self.assertIn("--port /dev/ttyUSB0 --meshcore-host node:5000 --alert-channel 1", out)
+            self.assertIn("--meshcore-channel none --critical-channel 3", out)
+            out = flags(NETWORK="both", ALERT_CHANNEL="1", DELIVERY="0")
+            self.assertIn("--simulate --alert-channel 1", out)
+            self.assertNotIn("-host", out)
+            # The real parser accepts what the launcher builds.
+            for env in [dict(NETWORK="both", ALERT_CHANNEL="1", DELIVERY="0"),
+                        dict(NETWORK="meshcore", DELIVERY="0", MESHCORE_CRITICAL_CHANNEL="5")]:
+                args = flags(**env).split("\n", 1)[1].split()
+                subprocess.run([ROOT / "target/debug" / APP, *args], input=b"", check=True, capture_output=True)

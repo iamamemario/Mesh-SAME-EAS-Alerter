@@ -127,6 +127,8 @@ else
         fi
     fi
     getent group audio >/dev/null || groupadd --system audio
+    # USB mesh radios
+    getent group dialout >/dev/null || groupadd --system dialout
     release=$(mktemp -d "$base/releases/build-XXXXXXXX")
     trap 'rm -rf -- "$release"' EXIT
     chmod 755 "$release"
@@ -178,4 +180,4 @@ if [[ $previous == "$base"/releases/build-* && $previous != "$release" && $previ
     rm -rf -- "$previous"
 fi
 echo "Installed $release. Settings in $config."
-if (( ! active )); then echo "After configuring meshtasticd and your radio, start live delivery with sudo systemctl enable --now same-alerter"; fi
+if (( ! active )); then echo "After configuring your mesh radio, start live delivery with sudo systemctl enable --now same-alerter"; fi

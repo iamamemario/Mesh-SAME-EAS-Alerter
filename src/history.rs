@@ -1,5 +1,5 @@
 //! Store only active, successfully written header identities. One file per receiver.
-use crate::{Args, alert::Alert};
+use crate::{Args, alert::Alert, radio::Network};
 use chrono::Utc;
 use std::{
     collections::BTreeMap,
@@ -9,12 +9,19 @@ use std::{
 };
 
 pub struct History {
+    network: Network,
     path: Option<PathBuf>,
     entries: BTreeMap<String, i64>,
 }
 impl History {
-    pub fn load(args: &Args) -> Self {
+    pub fn load(args: &Args, network: Network) -> Self {
         let mut path = args.state_file.clone();
+        // Each network has its own writer. Meshtastic keeps the original name.
+        if network == Network::Meshcore
+            && let Some(p) = &mut path
+        {
+            p.as_mut_os_string().push(".meshcore");
+        }
         if args.simulate
             && let Some(p) = &mut path
         {
@@ -37,7 +44,11 @@ impl History {
                 Err(e) => eprintln!("Cannot read alert history: {e}"),
             }
         }
-        Self { path, entries }
+        Self {
+            network,
+            path,
+            entries,
+        }
     }
     pub fn display(&self) {
         let now = Utc::now().timestamp();
@@ -47,7 +58,12 @@ impl History {
                 && *end > now
             {
                 println!(
-                    "channel={channel} {origin} {event} areas={areas} remaining_seconds={}",
+                    "{}channel={channel} {origin} {event} areas={areas} remaining_seconds={}",
+                    if self.network == Network::Meshcore {
+                        "meshcore "
+                    } else {
+                        ""
+                    },
                     end - now
                 );
             }

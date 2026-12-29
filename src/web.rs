@@ -1,5 +1,6 @@
 //! The private HTTPS controller stays available while a receiver restarts.
 //! Only allowlisted service values cross from the form into the child environment.
+use crate::radio::{Endpoint, Network, Op, Radio};
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use rustls::{
@@ -93,18 +94,6 @@ fn validate(v: &Values) -> Result<crate::Args> {
         }
     }
     crate::sources::validate(v)?;
-    let (host, port) = v["DAEMON_ADDRESS"]
-        .rsplit_once(':')
-        .context("Expected meshtasticd host:port")?;
-    ensure!(
-        !host.is_empty()
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || ".-_:[]".contains(c))
-            && port.parse::<u16>().is_ok_and(|p| p != 0),
-        "Invalid daemon address"
-    );
-    ensure!(!host.starts_with('-'), "Invalid daemon host");
     let mut argv = vec!["same".to_owned()];
     for (name, flag) in [
         ("LOCATIONS", "locations"),
@@ -112,10 +101,23 @@ fn validate(v: &Values) -> Result<crate::Args> {
         ("CHANNEL_POLICY", "channel-policy"),
         ("MESSAGE_TEMPLATE", "template"),
         ("TEST_CHANNEL", "test-channel"),
+        ("CRITICAL_CHANNEL", "critical-channel"),
+        ("MESHCORE_TEST_CHANNEL", "meshcore-test-channel"),
+        ("MESHCORE_CRITICAL_CHANNEL", "meshcore-critical-channel"),
+        ("MESHCORE_ROUTES", "meshcore-route"),
+        ("NETWORK", "network"),
     ] {
         if !v[name].is_empty() {
             argv.push(format!("--{flag}={}", v[name]));
         }
+    }
+    // Blank means no usual alerts here, not the command-line default of channel 0.
+    for (name, flag) in [
+        ("ALERT_CHANNEL", "alert-channel"),
+        ("MESHCORE_CHANNEL", "meshcore-channel"),
+    ] {
+        let list = if v[name].is_empty() { "none" } else { &v[name] };
+        argv.push(format!("--{flag}={list}"));
     }
     ensure!(
         !v["PREFIX"].starts_with('-'),
@@ -124,7 +126,7 @@ fn validate(v: &Values) -> Result<crate::Args> {
     if v["COMPACT"] == "1" {
         argv.push("--compact".into());
     }
-    let args = crate::Args::try_parse_from(argv).map_err(|e| {
+    let mut args = crate::Args::try_parse_from(argv).map_err(|e| {
         anyhow::anyhow!(
             "{}",
             e.to_string().lines().next().unwrap_or("Invalid fields")
@@ -135,6 +137,29 @@ fn validate(v: &Values) -> Result<crate::Args> {
             !args.channel_policy[..i].iter().any(|(c, _)| ch == c),
             "Duplicate channel policy"
         );
+    }
+    for network in Network::ALL {
+        connect(&mut args, network, endpoint(v, network)?);
+    }
+    if v["DELIVERY"] == "1" {
+        ensure!(
+            args.distinct_radios(),
+            "Enter a separate USB port for each radio"
+        );
+        for n in Network::ALL.into_iter().filter(|n| args.enabled(*n)) {
+            ensure!(
+                !(args.alert_channels(n).is_empty()
+                    && args.critical_channels(n).is_empty()
+                    && args.routes(n).is_empty()),
+                "Choose at least one {} channel",
+                n.label()
+            );
+            ensure!(
+                args.endpoint(n) != Endpoint::Tcp(String::new()),
+                "Enter the {} TCP address",
+                n.label()
+            );
+        }
     }
     for (k, lo, hi) in [
         ("PREVIEW_SECONDS", 3, 25),
@@ -157,6 +182,54 @@ fn validate(v: &Values) -> Result<crate::Args> {
     Ok(args)
 }
 
+/// Read one radio's connection from a profile or a form.
+fn endpoint(v: &Values, network: Network) -> Result<Endpoint> {
+    let (link, address, port) = match network {
+        Network::Meshtastic => ("MESHTASTIC_LINK", "DAEMON_ADDRESS", "MESHTASTIC_PORT"),
+        Network::Meshcore => ("MESHCORE_LINK", "MESHCORE_ADDRESS", "MESHCORE_PORT"),
+    };
+    let get = |k: &str| v.get(k).context("Missing radio connection");
+    let (address, port) = (get(address)?, get(port)?);
+    if !address.is_empty() {
+        let (host, number) = address.rsplit_once(':').context("Expected host:port")?;
+        ensure!(
+            !host.is_empty()
+                && !host.starts_with('-')
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-_:[]".contains(c))
+                && number.parse::<u16>().is_ok_and(|p| p != 0),
+            "Invalid {} address",
+            network.label()
+        );
+    }
+    ensure!(
+        port.is_empty()
+            || (port.starts_with("/dev/")
+                && !port.contains("..")
+                && port
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/._:-+".contains(c))),
+        "Enter a {} USB port such as /dev/ttyACM0",
+        network.label()
+    );
+    Ok(if get(link)? == "usb" {
+        Endpoint::Serial((!port.is_empty()).then(|| port.clone()))
+    } else {
+        Endpoint::Tcp(address.clone())
+    })
+}
+fn connect(a: &mut crate::Args, network: Network, to: Endpoint) {
+    let to = match to {
+        Endpoint::Tcp(host) => (Some(host), None),
+        Endpoint::Serial(port) => (None, port),
+    };
+    match network {
+        Network::Meshtastic => (a.meshtasticd, a.port) = to,
+        Network::Meshcore => (a.meshcore_host, a.meshcore_port) = to,
+    }
+}
+
 pub fn id(v: &Values) -> String {
     use std::hash::{Hash, Hasher};
     let mut hash = std::hash::DefaultHasher::new();
@@ -170,12 +243,10 @@ pub fn runtime(v: Values, dir: &Path, external: bool) -> Result<crate::Args> {
     a.dashboard = Some(0);
     a.timings = true;
     a.simulate = external || v["DELIVERY"] == "0";
-    a.meshtasticd = (!a.simulate).then(|| v["DAEMON_ADDRESS"].clone());
-    a.track_delivery = !a.simulate && v["TRACK_DELIVERY"] == "1";
+    a.track_delivery = !a.simulate && a.tcp().is_some() && v["TRACK_DELIVERY"] == "1";
     a.fast = v["FAST"] == "1";
     a.prefix = (!v["PREFIX"].is_empty()).then(|| v["PREFIX"].clone());
     a.alert_app = clap::ValueEnum::from_str(&v["ALERT_APP"], false).map_err(anyhow::Error::msg)?;
-    a.alert_channel = v["ALERT_CHANNEL"].parse()?;
     a.hops = v["HOPS"].parse()?;
     a.timeout_ms = v["TIMEOUT_MS"].parse()?;
     a.attempts = v["ATTEMPTS"].parse()?;
@@ -244,6 +315,7 @@ struct Web {
     settings: Mutex<Settings>,
     listen: SocketAddrV4,
     auth: Mutex<Sessions>,
+    radio: Mutex<()>,
     code: String,
     internal: String,
 }
@@ -550,9 +622,15 @@ impl Web {
             }
             let value = {
                 let cfg = self.settings.lock().unwrap();
-                json!({"values":cfg.values,"schema":schema(),"target":id(&cfg.values),"revision":cfg.revision,"configured":cfg.configured,"station":self.opts.station,"locked":self.opts.feed.is_some()})
+                json!({"values":cfg.values,"schema":schema(),"target":id(&cfg.values),"revision":cfg.revision,"configured":cfg.configured,"station":self.opts.station,"locked":self.opts.feed.is_some(),"radios":self.radios()})
             };
             return answer(&mut client, "200 OK", value);
+        }
+        if path == "/radio" && method == "POST" {
+            return match self.radio(&payload) {
+                Ok(v) => answer(&mut client, "200 OK", v),
+                Err(e) => answer(&mut client, "400 Bad Request", json!(format!("{e:#}"))),
+            };
         }
         if method != "GET"
             || !(matches!(path, "/api" | "/files")
@@ -585,6 +663,95 @@ impl Web {
         io::copy(&mut upstream, &mut client)?;
         client.flush()?;
         Ok(())
+    }
+    /// Node and channel names from the last successful request, per network.
+    fn radios(&self) -> Value {
+        fs::read(self.opts.dir.join("channels.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}))
+    }
+    /// List or add channels. The receiver answers when it already holds the radio.
+    /// Otherwise open it here for one request, which never sends a message.
+    fn radio(&self, input: &Value) -> Result<Value> {
+        let network = input["network"]
+            .as_str()
+            .and_then(Network::parse)
+            .context("Unknown network")?;
+        let op = Op::parse(input)?;
+        let form: Values = serde_json::from_value(input["values"].clone())?;
+        let target = endpoint(&form, network)?;
+        ensure!(
+            target != Endpoint::Tcp(String::new()),
+            "Enter the {} TCP address",
+            network.label()
+        );
+        let _turn = self
+            .radio
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Another radio request is running"))?;
+        let held = {
+            let cfg = self.settings.lock().unwrap();
+            cfg.configured
+                && self.opts.feed.is_none()
+                && cfg.values["DELIVERY"] == "1"
+                && validate(&cfg.values)?.enabled(network)
+                && endpoint(&cfg.values, network)? == target
+        };
+        let mut out = if held {
+            self.forward(input)?
+        } else {
+            let mut args = crate::Args::try_parse_from(["same"])?;
+            args.network = match network {
+                Network::Meshtastic => crate::config::Networks::Meshtastic,
+                Network::Meshcore => crate::config::Networks::Meshcore,
+            };
+            connect(&mut args, network, target);
+            args.timeout_ms = 8000;
+            Radio::new(network, &args).operate(&op)?.json()
+        };
+        // Keep names for the next visit. A generated key goes to this browser only.
+        let created = out.as_object_mut().and_then(|o| o.remove("created"));
+        let mut saved = self.radios();
+        saved[network.id()] = out.clone();
+        save(
+            &self.opts.dir.join("channels.json"),
+            &serde_json::to_vec(&saved)?,
+        )?;
+        if let Some(created) = created {
+            out["created"] = created;
+        }
+        Ok(out)
+    }
+    fn forward(&self, input: &Value) -> Result<Value> {
+        let port = fs::read_to_string(self.opts.dir.join("receiver.port"))
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .context("Waiting for receiver")?;
+        let mut upstream = TcpStream::connect_timeout(
+            &SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port).into(),
+            Duration::from_secs(2),
+        )?;
+        upstream.set_read_timeout(Some(Duration::from_secs(25)))?;
+        let body = json!({"network":input["network"],"action":input["action"],"name":input["name"],"key":input["key"]});
+        write!(
+            upstream,
+            "POST /radio HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Receiver: {}\r\nConnection: close\r\n\r\n{body}\n",
+            self.internal
+        )?;
+        let mut answer = String::new();
+        upstream.take(65536).read_to_string(&mut answer)?;
+        let (head, body) = answer
+            .split_once("\r\n\r\n")
+            .context("Receiver did not answer")?;
+        let value: Value = serde_json::from_str(body)?;
+        ensure!(
+            head.starts_with("HTTP/1.1 200"),
+            "{}",
+            value.as_str().unwrap_or("Radio request failed")
+        );
+        Ok(value)
     }
     fn apply(&self, input: &Value) -> Result<()> {
         let mut cfg = self.settings.lock().unwrap();
@@ -677,6 +844,7 @@ pub fn run() -> Result<()> {
             tokens: HashMap::new(),
             attempts: vec![],
         }),
+        radio: Mutex::new(()),
         code,
         internal,
     });

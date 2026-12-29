@@ -1,5 +1,5 @@
 //! Optional read-only loopback monitor. Never wait on a client in a receiver thread.
-use crate::Args;
+use crate::{Args, radio::Network};
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
@@ -26,7 +26,8 @@ struct State {
     partial: usize,
     pcm: VecDeque<u8>,
     events: VecDeque<Value>,
-    link: String,
+    links: [String; 2],
+    radios: serde_json::Map<String, Value>,
     speech: String,
     draft: Option<Value>,
 }
@@ -55,9 +56,30 @@ pub fn event(kind: &str, data: impl FnOnce() -> Value) {
             .push_back(json!({"t":s.elapsed(),"kind":kind,"data":payload}));
     });
 }
-pub fn link(text: &str) {
+pub fn link(network: Network, text: &str) {
     let value = text.to_owned();
-    update(move |s| s.link = value);
+    update(move |s| s.links[network as usize] = value);
+}
+/// Remember the node name and channel names. A newly generated key is not kept.
+pub fn radio(network: Network, status: &crate::radio::Status) {
+    let value = crate::radio::Status {
+        created: None,
+        ..status.clone()
+    }
+    .json();
+    update(move |s| {
+        s.radios.insert(network.id().into(), value);
+    });
+}
+/// One word for the page header. The least healthy enabled network wins.
+fn summary(links: &[(Network, String)]) -> String {
+    const ORDER: [&str; 3] = ["Unavailable", "Disconnected", "Connecting"];
+    ORDER
+        .iter()
+        .find(|s| links.iter().any(|(_, l)| l == *s))
+        .map(|s| s.to_string())
+        .or_else(|| links.first().map(|(_, l)| l.clone()))
+        .unwrap_or_else(|| "Local".into())
 }
 pub fn speech(text: &str) {
     let value = text.to_owned();
@@ -99,13 +121,17 @@ pub fn audio(data: &[u8]) {
 
 struct Server {
     config: Value,
+    args: Args,
     port: u16,
     dir: Option<PathBuf>,
 }
 fn config(args: &Args) -> Value {
     json!({"rate":args.rate,"model":if args.transcribe.is_some(){args.profile.get("SAME_MODEL").cloned().or_else(||std::env::var("SAME_MODEL").ok()).unwrap_or_else(||"small".into())}else{"off".into()},
-        "channel":args.alert_channel,"test":args.test_channel,"hops":args.hops,"gap":args.packet_gap_ms,"budget":args.packet_bytes,
-        "policy":format!("{:?}",args.alert_app),"routes":args.route,"locations":args.locations,
+        "hops":args.hops,"gap":args.packet_gap_ms,
+        "networks":Network::ALL.into_iter().filter(|n|args.enabled(*n)).map(|n|json!({"id":n.id(),"label":n.label(),
+            "alert":args.alert_channels(n),"critical":args.critical_channels(n),"test":args.test_channels(n),
+            "routes":args.routes(n),"budget":args.budget(n)})).collect::<Vec<_>>(),
+        "policy":format!("{:?}",args.alert_app),"locations":args.locations,
         "overrides":args.channel_policy.iter().map(|(n,v)|format!("{n} = {v:?}")).collect::<Vec<_>>(),
         "recording":args.record_dir.is_some(),"fast":args.fast,"track":args.track_delivery,"watchdog":args.watchdog_seconds,
         "frequency":std::env::var("FREQUENCY_HZ").ok(),"forecast":args.forecast_seconds,"preview":args.preview_seconds})
@@ -119,6 +145,7 @@ pub fn start(args: &Args) -> io::Result<()> {
     let cfg = config(args);
     let server = std::sync::Arc::new(Server {
         config: cfg,
+        args: args.clone(),
         port,
         dir: args.record_dir.clone().or_else(|| {
             if !args.profile.is_empty() {
@@ -139,16 +166,17 @@ pub fn start(args: &Args) -> io::Result<()> {
         partial: 0,
         pcm: VecDeque::with_capacity(args.rate as usize * 2 + 4096),
         events: VecDeque::new(),
-        link: if args.simulate {
-            "Simulation"
-        } else if args.coast_guard {
-            "Local"
-        } else if args.tcp().is_some() {
-            "Connecting"
-        } else {
-            "Serial"
-        }
-        .into(),
+        links: Network::ALL.map(|n| {
+            if args.simulate {
+                "Simulation"
+            } else if n == Network::Meshtastic && args.tcp().is_none() {
+                "Serial"
+            } else {
+                "Connecting"
+            }
+            .into()
+        }),
+        radios: Default::default(),
         draft: None,
         speech: if args.transcribe.is_none() {
             "Off"
@@ -277,7 +305,13 @@ impl Server {
             .skip(st.events.len() - new_count)
             .cloned()
             .collect();
-        let mut data = json!({"t":st.elapsed(),"bytes":st.count,"link":st.link,"speech":st.speech,"draft":st.draft,
+        let links: Vec<_> = Network::ALL
+            .into_iter()
+            .filter(|n| active.as_deref().unwrap_or(&self.args).enabled(*n))
+            .map(|n| (n, st.links[n as usize].clone()))
+            .collect();
+        let mut data = json!({"t":st.elapsed(),"bytes":st.count,"link":summary(&links),
+            "links":links.iter().map(|(n,l)|json!([n.id(),l])).collect::<Vec<_>>(),"radios":st.radios,"speech":st.speech,"draft":st.draft,
             "cursor":format!("{}-{}",generation,st.sequence),"reset":previous.is_none(),
             "now":chrono::Utc::now().timestamp()});
         if cursor.is_some() {
@@ -318,6 +352,38 @@ impl Server {
             }));
         }
         send(s, "200 OK", "application/json", data.to_string().as_bytes())
+    }
+    fn radio(&self, s: &mut TcpStream, head: &[u8]) -> io::Result<()> {
+        let cut = head.windows(4).position(|x| x == b"\r\n\r\n").unwrap_or(0) + 4;
+        let mut body = head[cut..].to_vec();
+        // The controller sends one short line and closes nothing until we answer.
+        while !body.ends_with(b"\n") && body.len() < 1024 {
+            let mut b = [0; 256];
+            let n = s.read(&mut b)?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&b[..n]);
+        }
+        let live = crate::reload::current().map_or(self.args.simulate, |a| a.simulate);
+        let result = (|| {
+            anyhow::ensure!(!live, "Mesh output is off");
+            let v: Value = serde_json::from_slice(&body)?;
+            let network = v["network"]
+                .as_str()
+                .and_then(Network::parse)
+                .ok_or_else(|| anyhow::anyhow!("Unknown network"))?;
+            crate::radio::request(
+                network,
+                crate::radio::Op::parse(&v)?,
+                Duration::from_secs(20),
+            )
+        })();
+        let (code, value) = match result {
+            Ok(status) => ("200 OK", status.json()),
+            Err(e) => ("400 Bad Request", json!(format!("{e:#}"))),
+        };
+        send(s, code, "application/json", value.to_string().as_bytes())
     }
     fn request(&self, mut s: TcpStream) -> io::Result<()> {
         let timeout = Some(Duration::from_secs(3));
@@ -374,6 +440,10 @@ impl Server {
                 "text/plain",
                 b"Local requests only",
             );
+        }
+        // Only the paired HTTPS controller holds the secret for radio requests.
+        if secret.is_some() && req.starts_with("POST /radio ") {
+            return self.radio(&mut s, &buf[..n]);
         }
         match path {
             "/" => html(&mut s, true, gzip),

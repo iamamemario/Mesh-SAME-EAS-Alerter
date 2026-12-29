@@ -1,12 +1,12 @@
 [Unit]
-Description=NOAA SAME to meshtasticd
+Description=NOAA SAME to Meshtastic and MeshCore
 After=meshtasticd.service network-online.target
 Wants=meshtasticd.service network-online.target
 
 [Service]
 Type=simple
 User=same-alerter
-SupplementaryGroups=plugdev audio
+SupplementaryGroups=plugdev audio dialout
 Environment=STATE_FILE=/var/lib/same-alerter/active WATCHDOG_SECONDS=30 HEALTH_SECONDS=60
 EnvironmentFile=/etc/default/same-alerter
 StateDirectory=same-alerter

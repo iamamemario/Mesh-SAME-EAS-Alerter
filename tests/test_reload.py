@@ -91,7 +91,7 @@ while n:=sys.stdin.buffer.read(4):
         self.save(TEST_CHANNEL="3", PREFIX="North", HOPS="5")
         def applied():
             self.feed()
-            return self.state()["config"]["test"] == 3
+            return self.state()["config"]["networks"][0]["test"] == [3]
         self.until(applied)
         (self.root / "release").touch()
         self.feed(fixture())
@@ -107,7 +107,7 @@ while n:=sys.stdin.buffer.read(4):
         self.save(SAME_MODEL="off", TEST_CHANNEL="2")
         def channel_is(n):
             self.feed()
-            return self.state()["config"]["test"] == n
+            return self.state()["config"]["networks"][0]["test"] == [n]
         self.until(lambda: channel_is(2))
         self.feed(fixture())
         self.feed(bytes(6 * RATE * 2))
@@ -183,7 +183,7 @@ while n:=sys.stdin.buffer.read(4):
 
         def applied():
             self.feed()
-            return self.state()["config"]["test"] == 5
+            return self.state()["config"]["networks"][0]["test"] == [5]
 
         self.until(applied)
         self.assertIsNone(self.proc.poll())

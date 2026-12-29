@@ -12,18 +12,35 @@
 ["WATCHDOG_SECONDS","Audio watchdog · seconds","30",[1,600]],
 ["HEALTH_SECONDS","Health log interval · seconds","60",[1,3600]]
 ]],
-["Meshtastic",[
+["Delivery",[
 ["DELIVERY","Mesh output","0",["0","1"]],
-["DAEMON_ADDRESS","meshtasticd address","127.0.0.1:4403","host:port"],
-["ALERT_CHANNEL","Alert channel","0",[0,7]],
-["TEST_CHANNEL","Test channel","","Blank to ignore tests"],
-["ALERT_APP","Phone alerts","critical",["critical","all","off"]],
+["NETWORK","Send alerts over","meshtastic",["meshtastic","meshcore","both"]],
+["TIMEOUT_MS","Connection timeout · ms","10000",[100,60000]],
+["ATTEMPTS","Connection attempts","3",[1,8]]
+]],
+["Meshtastic",[
+["MESHTASTIC_LINK","Meshtastic connection","tcp",["tcp","usb"]],
+["DAEMON_ADDRESS","Meshtastic TCP address","127.0.0.1:4403","host:port"],
+["MESHTASTIC_PORT","Meshtastic USB port","","Blank for the only USB radio"],
+["ALERT_CHANNEL","Meshtastic alert channels","0",{"channels":"meshtastic"}],
+["TEST_CHANNEL","Meshtastic test channels","",{"channels":"meshtastic"}],
 ["ROUTES","Area routes","","006085=2,006087=3"],
 ["CHANNEL_POLICY","Channel overrides","","2=critical,3=off"],
 ["HOPS","Hop limit","3",[1,7]],
-["TRACK_DELIVERY","Routing feedback","0",["0","1"]],
-["TIMEOUT_MS","Connection timeout · ms","10000",[100,60000]],
-["ATTEMPTS","Connection attempts","3",[1,8]]
+["TRACK_DELIVERY","Routing feedback","0",["0","1"]]
+]],
+["MeshCore",[
+["MESHCORE_LINK","MeshCore connection","usb",["usb","tcp"]],
+["MESHCORE_ADDRESS","MeshCore TCP address","","192.168.1.30:5000"],
+["MESHCORE_PORT","MeshCore USB port","","Blank for the only USB radio"],
+["MESHCORE_CHANNEL","MeshCore alert channels","0",{"channels":"meshcore"}],
+["MESHCORE_TEST_CHANNEL","MeshCore test channels","",{"channels":"meshcore"}],
+["MESHCORE_ROUTES","Area routes","","006085=2,006087=3"]
+]],
+["Critical alerts",[
+["CRITICAL_CHANNEL","Meshtastic critical channels","",{"channels":"meshtastic"}],
+["MESHCORE_CRITICAL_CHANNEL","MeshCore critical channels","",{"channels":"meshcore"}],
+["ALERT_APP","Meshtastic phone alerts","critical",["critical","all","off"]]
 ]],
 ["Packets",[
 ["PACKET_GAP_MS","Packet spacing · ms","2000",[0,60000]],

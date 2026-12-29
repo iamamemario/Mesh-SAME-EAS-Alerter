@@ -33,6 +33,16 @@ pub struct Clip {
     preview: bool,
 }
 
+/// One early sentence goes to every network, so it must fit the smallest packet.
+fn sentence_budget(args: &Args) -> usize {
+    crate::radio::Network::ALL
+        .into_iter()
+        .filter(|n| args.enabled(*n))
+        .map(|n| args.budget(n))
+        .min()
+        .unwrap_or(args.packet_bytes.into())
+}
+
 fn recognize(args: &Args, samples: &[u8]) -> Result<String> {
     let mut child = Command::new(args.transcribe.as_ref().unwrap())
         .env("SAME_RATE", args.rate.to_string())
@@ -189,7 +199,7 @@ pub fn transcribe(
                 }
             };
             let candidate =
-                crate::transcript::candidate(&line, args.packet_bytes as usize - prefix.len());
+                crate::transcript::candidate(&line, sentence_budget(args) - prefix.len());
             if let Some(sentence) = candidate
                 && previous
                     .as_ref()
@@ -198,7 +208,7 @@ pub fn transcribe(
                 && args.forward_transcripts
                 && args.early_transcript
             {
-                a.set_transcript(vec![format!("{prefix}{sentence}")]);
+                a.set_transcript(|_| vec![format!("{prefix}{sentence}")]);
                 a.provisional = true;
                 a.queued = std::time::Instant::now();
                 if tx.try_send(a).is_ok() {
@@ -260,25 +270,23 @@ pub fn transcribe(
         );
         if let Some(mut a) = clip.alert {
             if args.forward_transcripts {
-                let parts = if args.transcript_mode == crate::transcript::Mode::Concise
-                    && let Some(early) = clip.progress.as_ref().and_then(|s| s.sent.get())
-                {
-                    crate::transcript::remaining(&a.code, &text, args.packet_bytes.into(), early)
-                } else {
-                    crate::transcript::packets(
-                        &a.code,
-                        &text,
-                        args.transcript_mode,
-                        args.packet_bytes.into(),
-                    )
-                };
-                if parts.is_empty() {
+                let code = a.code.clone();
+                let fits = a.set_transcript(|network| {
+                    let max = args.budget(network);
+                    if args.transcript_mode == crate::transcript::Mode::Concise
+                        && let Some(early) = clip.progress.as_ref().and_then(|s| s.sent.get())
+                    {
+                        crate::transcript::remaining(&code, &text, max, early)
+                    } else {
+                        crate::transcript::packets(&code, &text, args.transcript_mode, max)
+                    }
+                });
+                if !fits {
                     eprintln!(
                         "No complete excerpt fits the transcript policy, keeping speech local"
                     );
                     continue;
                 }
-                a.set_transcript(parts);
                 a.queued = std::time::Instant::now();
                 tx.send(a)?;
             } else {

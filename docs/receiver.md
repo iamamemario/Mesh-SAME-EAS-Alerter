@@ -1,6 +1,6 @@
 # Receiver reference
 
-Forward U.S. NOAA Weather Radio SAME alerts to a Meshtastic channel over USB serial or TCP. The Rust application decodes audio and encodes Meshtastic protobufs directly. The core receiver runs offline without the Meshtastic Python CLI.
+Forward U.S. NOAA Weather Radio SAME alerts to Meshtastic and MeshCore channels over USB serial or TCP. The Rust application decodes audio and speaks both radio protocols directly. The core receiver runs offline without the Meshtastic Python CLI or meshcore-cli.
 
 **Experimental supplemental receiver.** Keep an official warning source available. A successful radio write does not confirm delivery to other nodes. Speech recognition can omit cancellations or change places, times and hazards.
 
@@ -61,12 +61,52 @@ Use `--host 192.168.1.20:4403` instead of a serial path for TCP. With neither op
 
 | Option | Behavior |
 |---|---|
-| `--alert-channel 0` | Broadcast on channel index 0–7 |
+| `--network meshtastic` | Use `meshtastic` (default), `meshcore` or `both` |
+| `--alert-channel 0` | Broadcast on Meshtastic channels 0–7. Separate several with commas, or use `none` |
+| `--critical-channel 1,3` | Send critical alerts here instead. Omit to use the alert channels |
 | `--test-channel 2` | Send tests separately. Omit to suppress tests |
 | `--hops 3` | Set mesh hop limit from 1 to 7 |
 | `--locations 073000,006085` | Accept matching areas. Omit for all. National events bypass this filter |
 | `--ntfy https://server/topic` | Also post accepted messages using curl. The title is the decoded event. Use a trusted private topic |
 | `--simulate` | Local packet inspection only. Conflicts with host, port and ntfy |
+
+## MeshCore
+
+Use a node with **companion** firmware for USB or WiFi. The receiver uses the same companion protocol as the MeshCore apps and `meshcore-cli`. Repeater, room server and Bluetooth-only firmware cannot be used. Upstream release downloads do not include MeshCore, so build this fork.
+
+```sh
+cargo build --release --locked
+rtl_fm -f 162550000 -s 48000 -r 48000 | target/release/Meshtastic-SAME-EAS-Alerter --network meshcore --meshcore-port /dev/ttyACM0 --meshcore-channel 0,2 --meshcore-critical-channel 5
+```
+
+For a Pi bundle, follow [Raspberry Pi setup](#raspberry-pi-setup).
+
+| Option | Service setting | Behavior |
+|---|---|---|
+| `--meshcore-port /dev/ttyACM0` | `MESHCORE_LINK=usb`, `MESHCORE_PORT` | USB at 115200 baud. Omit when only one USB serial device is attached |
+| `--meshcore-host 192.168.1.30:5000` | `MESHCORE_LINK=tcp`, `MESHCORE_ADDRESS` | WiFi companion. The usual port is 5000 |
+| `--meshcore-channel 0,2` | `MESHCORE_CHANNEL` | Alert channels. Default 0. Use `none`, or a blank setting, for critical alerts and routes only |
+| `--meshcore-critical-channel 5` | `MESHCORE_CRITICAL_CHANNEL` | Critical alerts go here instead of the alert channels |
+| `--meshcore-test-channel 4` | `MESHCORE_TEST_CHANNEL` | Tests. Omit to ignore them |
+| `--meshcore-route 006085=2` | `MESHCORE_ROUTES` | Area routes, as for Meshtastic |
+
+With `--network both`, add the Meshtastic options too. Two USB radios need `--port` and `--meshcore-port`. Prefer stable names under /dev/serial/by-id. Each radio has its own worker, so a slow or missing radio does not delay the other. Active-alert history is also separate. MeshCore uses the state file name plus `.meshcore`.
+
+- MeshCore puts the node name in front of each message inside a 160-byte limit. Text is split at 127 bytes, which fits the longest name.
+- There is no MeshCore equivalent of ALERT_APP, a hop limit or routing feedback. **Written** means the node accepted the message for sending, not that anyone heard it.
+- The node accepts messages for an empty channel without an error. The receiver therefore checks the slot first and reports a failure if it is empty.
+- A message is not sent again if the node stops answering after it was written. It may already be on the air.
+- WiFi companion firmware serves one client at a time. Opening the phone app over WiFi disconnects the receiver, and the receiver disconnects the app when it reconnects.
+
+### Critical channels
+
+Critical means the same event codes as the `critical` [phone policy](#phone-alerts). When critical channels are set they replace the usual channels for those alerts. Channels from a matching area route still receive them. Critical channels do not depend on the receiver clock or the phone policy.
+
+### Channels in the dashboard
+
+**Load channels from node** reads the names from the node in the form, before or after saving. A running receiver answers over its existing connection, so listing does not interrupt it. Names are kept in channels.json. Existing channel keys are never sent to the browser, logged or stored by the receiver.
+
+**Add a channel** uses the first unused slot and never replaces a channel. MeshCore keys are 32 hexadecimal characters. Meshtastic keys are Base64 for 16 or 32 bytes. A blank key generates a new one, shown once. Remove or rename channels in the official apps, then load the list again. A Meshtastic node in managed mode refuses changes.
 
 ## Phone alerts
 
@@ -174,7 +214,7 @@ Tested with the 2026-12-16 Lite image. The script builds a static ARM64 binary, 
 
 Run `just check` or see [.github/workflows/check.yml](../.github/workflows/check.yml) for individual commands. Tests require Python 3 and curl. A loopback test emulates the radio config exchange, decodes a broadcast and checks the ntfy POST. Use `cargo audit` for RustSec dependency advisories.
 
-The receiver lives in src/audio.rs, routing in src/alert.rs, radio framing in src/mesh.rs fast matching in src/fast.rs, settings in src/config.rs and delivery workers in src/delivery.rs. src/main.rs coordinates the pipeline.
+The receiver lives in src/audio.rs, routing in src/alert.rs, the shared radio interface in src/radio.rs, Meshtastic framing in src/mesh.rs, MeshCore framing in src/meshcore.rs, fast matching in src/fast.rs, settings in src/config.rs and delivery workers in src/delivery.rs. src/main.rs coordinates the pipeline.
 
 ![Example alert](../images/Flood.jpg)
 

@@ -1,4 +1,4 @@
-use crate::{Args, config::AlertApp};
+use crate::{Args, config::AlertApp, radio::Network};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use meshtastic::protobufs::PortNum;
@@ -7,17 +7,28 @@ use std::collections::HashMap;
 use strum::EnumMessage;
 
 #[derive(Clone, Debug)]
+pub struct Destination {
+    pub network: Network,
+    pub channel: u32,
+    pub phone_until: Option<DateTime<Utc>>,
+    /// Forwarded speech, split for this network's packet size.
+    pub parts: Option<std::sync::Arc<[String]>>,
+}
+
+#[derive(Clone, Debug)]
 pub struct Alert {
     pub input: Option<usize>,
     pub(crate) _work: crate::reload::Work,
     pub channel: u32,
-    pub destinations: Vec<(u32, Option<DateTime<Utc>>)>,
+    /// Empty when no channel is chosen for this kind of alert. It stays local.
+    pub destinations: Vec<Destination>,
     pub key: String,
     pub expires: Option<DateTime<Utc>>,
     pub rank: u8,
     pub code: String,
     pub provisional: bool,
-    pub transcript: Option<std::sync::Arc<[String]>>,
+    /// This is forwarded speech rather than the decoded header.
+    pub transcript: bool,
     pub queued: std::time::Instant,
     pub title: String,
     pub body: String,
@@ -36,15 +47,54 @@ impl Alert {
         }
     }
 
-    pub fn set_transcript(&mut self, parts: Vec<String>) {
+    /// Replace the header text with speech. False if it fits on no network.
+    pub fn set_transcript(&mut self, split: impl Fn(Network) -> Vec<String>) -> bool {
+        let parts = Network::ALL.map(|n| {
+            let used = self.destinations.iter().any(|d| d.network == n);
+            (n, if used { split(n) } else { vec![] }.into())
+        });
         self.phone_until = None;
-        self.body = parts.join("\n");
-        self.transcript = Some(parts.into());
+        self.transcript = true;
         self.rank = 0;
-        for (_, end) in &mut self.destinations {
-            *end = None;
+        for d in &mut self.destinations {
+            let (_, own): &(_, std::sync::Arc<[String]>) =
+                parts.iter().find(|(n, _)| *n == d.network).unwrap();
+            d.phone_until = None;
+            d.parts = Some(own.clone());
         }
+        self.destinations
+            .retain(|d| d.parts.as_ref().is_some_and(|p| !p.is_empty()));
+        let first = self.destinations.first().and_then(|d| d.parts.clone());
+        self.body = first.as_ref().map(|p| p.join("\n")).unwrap_or_default();
+        first.is_some()
     }
+}
+
+const ORIGINATORS: [&str; 4] = ["WXR", "CIV", "PEP", "EAS"];
+fn critical_code(code: &str) -> bool {
+    matches!(
+        code,
+        "TOR"
+            | "SVR"
+            | "FFW"
+            | "TSW"
+            | "EWW"
+            | "EAN"
+            | "EVI"
+            | "CDW"
+            | "EQW"
+            | "HMW"
+            | "NUW"
+            | "RHW"
+            | "SPW"
+    )
+}
+/// Channel choice ignores the clock, so a wrong system time cannot move a
+/// warning off the critical channels. Phone alerts still check it.
+fn critical(h: &MessageHeader) -> bool {
+    critical_code(h.event_str())
+        && !h.event().is_test()
+        && ORIGINATORS.contains(&h.originator_str())
 }
 
 // Explicit codes only. SAME's fallback interpretation of unknown event suffixes
@@ -53,13 +103,12 @@ fn phone_until(mode: AlertApp, h: &MessageHeader, now: DateTime<Utc>) -> Option<
     if mode == AlertApp::Off
         || h.event().is_test()
         || h.event().is_unrecognized()
-        || !matches!(h.originator_str(), "WXR" | "CIV" | "PEP" | "EAS")
+        || !ORIGINATORS.contains(&h.originator_str())
     {
         return None;
     }
     match h.event_str() {
-        "TOR" | "SVR" | "FFW" | "TSW" | "EWW" | "EAN" | "EVI" | "CDW" | "EQW" | "HMW" | "NUW"
-        | "RHW" | "SPW" => (),
+        code if critical_code(code) => (),
         "AVA" | "AVW" | "BLU" | "BZW" | "CAE" | "CEM" | "CFA" | "CFW" | "DSW" | "FFA" | "FLA"
         | "FLW" | "FRW" | "FSW" | "FZW" | "HUA" | "HUW" | "HWA" | "HWW" | "LAE" | "LEW" | "SMW"
         | "SQW" | "SSA" | "SSW" | "SVA" | "TOA" | "TOE" | "TRA" | "TRW" | "TSA" | "VOW" | "WSA"
@@ -130,39 +179,62 @@ impl Locations {
         if !national && !codes.iter().any(|c| allowed(c)) {
             return None;
         }
-        let mut channels = Vec::new();
-        if event.is_test() {
-            channels.push(args.test_channel?);
-        } else {
-            if national {
-                channels.push(args.alert_channel);
-            }
-            for (area, ch) in &args.route {
-                if (national
-                    || codes
-                        .iter()
-                        .any(|c| allowed(c) && overlaps(area, c) && allowed(area)))
-                    && !channels.contains(ch)
-                {
-                    channels.push(*ch);
+        let now = Utc::now();
+        let mut destinations = Vec::<Destination>::new();
+        for network in Network::ALL.into_iter().filter(|n| args.enabled(*n)) {
+            let mut channels = Vec::new();
+            if event.is_test() {
+                channels.extend(args.test_channels(network));
+            } else {
+                // Critical channels replace the usual ones for critical alerts.
+                let chosen = args.critical_channels(network);
+                let special = critical(hdr) && !chosen.is_empty();
+                let usual = if special {
+                    chosen
+                } else {
+                    args.alert_channels(network)
+                };
+                if national || special {
+                    channels.extend(usual);
+                }
+                for (area, ch) in args.routes(network) {
+                    if national
+                        || codes
+                            .iter()
+                            .any(|c| allowed(c) && overlaps(area, c) && allowed(area))
+                    {
+                        channels.push(*ch);
+                    }
+                }
+                if channels.is_empty() {
+                    channels.extend(usual);
                 }
             }
-            if channels.is_empty() {
-                channels.push(args.alert_channel);
-            }
-        }
-        let now = Utc::now();
-        let destinations: Vec<_> = channels
-            .into_iter()
-            .map(|channel| {
+            for channel in channels {
+                if destinations
+                    .iter()
+                    .any(|d| d.network == network && d.channel == channel)
+                {
+                    continue;
+                }
                 let mode = args
                     .channel_policy
                     .iter()
                     .find(|(ch, _)| *ch == channel)
                     .map_or(args.alert_app, |(_, mode)| *mode);
-                (channel, phone_until(mode, hdr, now))
-            })
-            .collect();
+                destinations.push(Destination {
+                    network,
+                    channel,
+                    phone_until: (network == Network::Meshtastic)
+                        .then(|| phone_until(mode, hdr, now))
+                        .flatten(),
+                    parts: None,
+                });
+            }
+        }
+        if event.is_test() && destinations.is_empty() {
+            return None;
+        }
         let area = if national {
             "Nationwide".to_owned()
         } else {
@@ -236,14 +308,14 @@ impl Locations {
             _work: crate::reload::Work::new(),
             input: None,
             queued: std::time::Instant::now(),
-            phone_until: destinations[0].1,
-            channel: destinations[0].0,
+            phone_until: destinations.first().and_then(|d| d.phone_until),
+            channel: destinations.first().map_or(0, |d| d.channel),
             destinations,
             key,
             expires,
             rank,
             provisional: false,
-            transcript: None,
+            transcript: false,
             code: hdr.event_str().to_owned(),
             title,
             body,
@@ -280,7 +352,7 @@ mod tests {
             MessageHeader::new(format!("ZCZC-WXR-{event}-{code}+0030-0011200-KTEST   -")).unwrap()
         };
         assert!(db.route(&args, &header("RWT", "006085")).is_none());
-        args.test_channel = Some(1);
+        args.test_channel.0 = vec![1];
         assert_eq!(
             db.route(&args, &header("RWT", "006085")).unwrap().channel,
             1
@@ -291,6 +363,58 @@ mod tests {
             3
         );
         assert!(db.route(&args, &header("EAN", "000000")).is_some());
+    }
+    #[test]
+    fn networks_and_critical_channels() {
+        let db = Locations::load().unwrap();
+        let to = |flags: &str, event: &str, area: &str| {
+            let args = Args::parse_from(["app"].into_iter().chain(flags.split_whitespace()));
+            let h = MessageHeader::new(format!("ZCZC-WXR-{event}-{area}+0030-0011200-KTEST   -"))
+                .unwrap();
+            db.route(&args, &h).map(|a| {
+                a.destinations
+                    .iter()
+                    .map(|d| format!("{}{}", &d.network.id()[4..5], d.channel))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        };
+        let both = "--network both -a 0,2 --meshcore-channel 1,9 -t 4 \
+                    --critical-channel 5 --meshcore-critical-channel 1,30";
+        assert_eq!(to(both, "FLS", "006085").unwrap(), "t0 t2 c1 c9");
+        // The header date above is not current. Channel choice must not depend on it.
+        assert_eq!(to(both, "TOR", "006085").unwrap(), "t5 c1 c30");
+        assert_eq!(to(both, "RWT", "006085").unwrap(), "t4");
+        let routed = format!("{both} --meshcore-route 006085=7,006087=8");
+        assert_eq!(to(&routed, "TOR", "006085").unwrap(), "t5 c1 c30 c7");
+        assert_eq!(to(&routed, "FLS", "006085").unwrap(), "t0 t2 c7");
+        assert_eq!(to(&routed, "EAN", "000000").unwrap(), "t5 c1 c30 c7 c8");
+        let only = "--network meshcore --meshcore-channel none --meshcore-critical-channel 3";
+        assert_eq!(to(only, "TOR", "006085").unwrap(), "c3");
+        assert_eq!(to(only, "FLS", "006085").unwrap(), "");
+        assert!(to(only, "RWT", "006085").is_none());
+        // Without critical channels, critical alerts follow the usual ones.
+        assert_eq!(to("--network meshcore", "TOR", "006085").unwrap(), "c0");
+    }
+    #[test]
+    fn speech_is_split_per_network() {
+        let db = Locations::load().unwrap();
+        let args = Args::parse_from(["app", "--network", "both"]);
+        let h = MessageHeader::new("ZCZC-WXR-TOR-006085+0030-0011200-KTEST   -").unwrap();
+        let mut a = db.route(&args, &h).unwrap();
+        assert!(
+            a.set_transcript(|n| vec!["part".into(); if n == Network::Meshcore { 2 } else { 1 }])
+        );
+        let parts = |a: &Alert| {
+            a.destinations
+                .iter()
+                .map(|d| d.parts.as_ref().unwrap().len())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(parts(&a), [1, 2]);
+        assert!(a.set_transcript(|n| vec!["x".into(); usize::from(n == Network::Meshcore)]));
+        assert_eq!(parts(&a), [1]);
+        assert!(!a.set_transcript(|_| vec![]));
     }
 }
 
@@ -359,7 +483,7 @@ mod port_tests {
             expires: None,
             rank: 3,
             provisional: false,
-            transcript: None,
+            transcript: false,
             code: "TOR".into(),
             queued: std::time::Instant::now(),
             title: "test".into(),
@@ -372,7 +496,7 @@ mod port_tests {
             a.port(0, now() + chrono::Duration::minutes(30)),
             PortNum::TextMessageApp
         );
-        a.set_transcript(vec!["Tornado warning".into()]);
+        a.set_transcript(|_| vec!["Tornado warning".into()]);
         assert_eq!(a.port(0, now()), PortNum::TextMessageApp);
     }
 }

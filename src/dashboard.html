@@ -149,7 +149,7 @@ audio{max-width:100%}
 .group h3{font-size:16px;padding:14px 0}
 .setting{grid-template-columns:minmax(0,1fr) minmax(90px,43%);gap:8px;padding:14px 0;font-size:14px}
 .setting.wide{grid-template-columns:1fr}
-.setting input,.setting select,#category,#search{font-size:16px;min-height:44px}
+.setting input,.setting select,.node input,#category,#search{font-size:16px;min-height:44px}
 .setting input[type=checkbox]{min-height:26px}
 .setting input[type=number]{max-width:92px}
 .savebar{bottom:max(8px,env(safe-area-inset-bottom));gap:10px;padding:10px}
@@ -157,6 +157,18 @@ audio{max-width:100%}
 }
 .setting.inactive{display:none}
 #inputs{white-space:pre-wrap;color:var(--sky);margin:10px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-self:end;justify-content:flex-end}
+.wide .chips{justify-self:stretch;justify-content:flex-start}
+.chips button{padding:8px 13px;min-height:38px;border:1px solid #364654;border-radius:9px;background:#0c131b;font-size:14px;overflow-wrap:anywhere}
+.chips button[aria-pressed=true]{background:#18342f;border-color:var(--accent);color:var(--accent);font-weight:600}
+.chips .lost{border-style:dashed}
+.chips:not(:has(button)):after{content:'Load channels from the node first';color:var(--muted);font-size:14px}
+.node{padding:15px 0;border-top:1px solid var(--line)}
+.node .row{flex-wrap:wrap}
+.node input{font:inherit;color:var(--fg);border:1px solid #364654;border-radius:9px;background:#0c131b;min-height:41px;padding:9px 12px;flex:1 1 170px;min-width:0}
+.node details .row{margin-top:10px}
+.node p{font-size:13px;margin-top:8px;overflow-wrap:anywhere}
+.off{font-size:14px;padding:0 0 18px}
 </style>
 </head>
 <body>
@@ -344,11 +356,19 @@ function headerBox(head,bursts){
     field('Event',title+' · '+code)+field('Station',station)+field('Valid for',Number(valid.slice(0,2))+' h '+Number(valid.slice(2))+' min')+field('Issued UTC','Day '+date.slice(0,3)+' · '+date.slice(3,5)+':'+date.slice(5))+'</div>'+
     '<details><summary>'+esc(head.data.method==='matching pair'?'Matching pair':'Transport decode')+' · '+sec(head.t)+'</summary>'+bursts.map(e=>'<div class="raw">'+sec(e.t)+'  '+esc(e.data.text)+'</div>').join('')+'</details>'
 }
+const netName={meshtastic:'Meshtastic',meshcore:'MeshCore'};
+const known=id=>state?.radios?.[id]||management?.radios?.[id];
+function chan(id,n){
+  const name=known(id)?.channels.find(c=>c.index===n)?.name;
+  return 'CH '+n+(name?' · '+name:'')
+}
+const meshText=()=>state.links?.length>1?state.links.map(([id,l])=>netName[id]+' '+l).join(' · '):'Mesh · '+state.link;
+const failText=d=>'Write failed on '+(d.network?netName[d.network]+' '+chan(d.network,d.channel)+'. '+d.error:'channel '+d);
 function packetBox(p,events){
   const a=p.data;
   const fb=events.filter(e=>e.kind==='feedback'&&e.data.id===a.id).at(-1);
-  return '<div class="pkt"><div class="row"><strong>Packet '+a.index+'</strong><time>'+sec(p.t)+'</time><span class="right meta">'+a.bytes+' B · CH '+a.channel+'</span></div>'+
-    '<p>'+esc(a.text)+'</p><details><summary>'+esc(a.port)+' · '+(a.simulated?'Simulated':esc(fb?.data.status||'Written'))+' · '+a.hops+' hops</summary><div class="raw">'+esc(a.frame)+'</div></details></div>'
+  return '<div class="pkt"><div class="row"><strong>Packet '+a.index+'</strong><time>'+sec(p.t)+'</time><span class="right meta">'+(a.network?netName[a.network]+' · ':'')+a.bytes+' B · '+esc(chan(a.network,a.channel))+'</span></div>'+
+    '<p>'+esc(a.text)+'</p><details><summary>'+esc(a.port)+' · '+(a.simulated?'Simulated':esc(fb?.data.status||'Written'))+''+(a.hops?' · '+a.hops+' hops':'')+'</summary><div class="raw">'+esc(a.frame)+'</div></details></div>'
 }
 function render(t){
   if(!state)return;time=t;
@@ -369,12 +389,12 @@ function render(t){
       txt('marks','Peak '+Math.max(-100,db).toFixed(1)+' dBFS   ·   '+(active.length?active.map(e=>e.data.title+' · '+Math.ceil((e.data.expires-state.now)/60)+' min left').join('   /   '):'No active alerts'));
     }
   }
-  if(page==='monitor'&&!clip)txt('link',state.link==='Simulation'?'Receive only':'Mesh · '+state.link);
+  if(page==='monitor'&&!clip)txt('link',state.link==='Simulation'?'Receive only':meshText());
   if(version===key)return;key=version;
   if(page==='history'){
     $('history').innerHTML='<h2 class="title">Receiver activity</h2>'+[...events].reverse().map(e=>{
       const d=e.data;
-      return '<div class="item"><time>'+sec(e.t)+'</time><strong>'+esc(e.kind)+'</strong><span>'+esc(e.kind==='end'?'End of message':e.kind==='failure'?'Write failed on channel '+d:d.text||d.raw||d.status||(typeof d==='string'?d:JSON.stringify(d)))+'</span></div>'
+      return '<div class="item"><time>'+sec(e.t)+'</time><strong>'+esc(e.kind)+'</strong><span>'+esc(e.kind==='end'?'End of message':e.kind==='failure'?failText(d):d.text||d.raw||d.status||(typeof d==='string'?d:JSON.stringify(d)))+'</span></div>'
     }).join('');return
   }
   if(page==='prefs'&&management){
@@ -383,8 +403,7 @@ function render(t){
   }
   if(page==='prefs'){
     $('prefs').innerHTML='<h2 class="title">Receiver settings</h2><div class="fields">'+[
-      ['Receiver',state.link],['Sample rate',config.rate+' Hz'],['Header confirmation',config.fast?'Matching pair + fallback':'Transport'],['Alert channel',config.channel],
-      ['Test channel',config.test??'Off'],['Phone notifications',config.policy],['Channel overrides',config.overrides.join(', ')||'None'],['Geographic routes',config.routes.map(x=>x.join(' → ')).join(', ')||'Default channel'],['Packet budget',config.budget+' bytes'],['Packet spacing',config.gap+' ms'],['Routing feedback',config.track?'Requested':'Off'],['Hop limit',config.hops],['Speech',config.model],['Voice preview',config.preview?config.preview+' s':'Off'],['Audio capture',config.recording?'On':'Off'],['Watchdog',config.watchdog?config.watchdog+' s':'Off'],['Receiver memory',state.rss||'Unavailable'],['System load · 1 min',state.load||'Unavailable'],['CPU temperature',state.temperature!=null?state.temperature.toFixed(1)+' °C':'Unavailable']
+      ['Receiver',state.link],['Sample rate',config.rate+' Hz'],['Header confirmation',config.fast?'Matching pair + fallback':'Transport'],...config.networks.flatMap(n=>[[n.label+' alerts',n.alert.join(', ')||'Off'],[n.label+' critical alerts',n.critical.join(', ')||'Same channels'],[n.label+' tests',n.test.join(', ')||'Off'],[n.label+' area routes',n.routes.map(x=>x.join(' → ')).join(', ')||'None'],[n.label+' packet budget',n.budget+' bytes']]),['Phone notifications',config.policy],['Channel overrides',config.overrides.join(', ')||'None'],['Packet spacing',config.gap+' ms'],['Routing feedback',config.track?'Requested':'Off'],['Hop limit',config.hops],['Speech',config.model],['Voice preview',config.preview?config.preview+' s':'Off'],['Audio capture',config.recording?'On':'Off'],['Watchdog',config.watchdog?config.watchdog+' s':'Off'],['Receiver memory',state.rss||'Unavailable'],['System load · 1 min',state.load||'Unavailable'],['CPU temperature',state.temperature!=null?state.temperature.toFixed(1)+' °C':'Unavailable']
     ].map(pair=>field(...pair)).join('')+'</div>';return
   }
   const queued=lastOf('queue'),failed=lastOf('failure');
@@ -392,7 +411,7 @@ function render(t){
   txt('sub',clip?clip.station+'   /   '+clip.name+'   ·   '+(clip.audioSeconds).toFixed(1)+' s':(config.frequency?Number(config.frequency)/1e6+' MHz · ':'')+state.link);
   txt('rate',(config.rate/1000)+' kHz   /   Mono');
   txt('count',pkt.length+' '+(pkt.length===1?'packet':'packets'));
-  for(const [id,html] of [['decoded',headerBox(head,bursts)],['packets',(pkt.map(p=>packetBox(p,events)).join('')||empty(queued&&queued.t>=(head?.t||0)?'Waiting for a write':'Waiting for a decoded alert'))+(failed&&failed.t>=(head?.t||0)?'<div class="gold">Write failed on channel '+esc(failed.data)+'</div>':'')]]){
+  for(const [id,html] of [['decoded',headerBox(head,bursts)],['packets',(pkt.map(p=>packetBox(p,events)).join('')||empty(queued&&queued.t>=(head?.t||0)?'Waiting for a write':'Waiting for a decoded alert'))+(failed&&failed.t>=(head?.t||0)?'<div class="gold">'+esc(failText(failed.data))+'</div>':'')]]){
     const el=$(id),open=[...el.querySelectorAll('details')].map(d=>d.open);
     el.innerHTML=html;el.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);
   }
@@ -442,6 +461,8 @@ async function poll(){
     if(!reset)delta.events=state.events.concat(delta.events).slice(-160);
     state=reset?delta:{...state,...delta};
     statusNote();
+    const names=JSON.stringify(state.radios||{});
+    if(names!==seen){seen=names;if($('options'))refreshChips?.()}
     const sources=state.inputs||[];
     $('inputs').hidden=!sources.length;
     if(sources.length)txt('inputs',sources.map(x=>String.fromCharCode(65+x.index)+' · '+x.label+' · '+x.status+(x.monitor?'  ♫':'')).join('     /     '));
@@ -483,17 +504,21 @@ async function control(path,body){
   if(!r.ok)throw Error(v);
   return v
 }
+const critical='Tornado, severe thunderstorm, flash flood and similar warnings go here instead of the usual channels. None uses the usual channels.';
 const hints={
  EARLY_TRANSCRIPT:'With forwarding on, send one provisional text after two matching speech passes. The final pass can differ.',
  TRANSCRIPT_MODE:'Full sends numbered text. Concise sends up to two sentence excerpts. Forwarding must be on.',
  FREQUENCY_HZ:'Retunes after current work finishes',LOCATIONS:'Leave blank for all areas',PREFIX:'Shown before alert titles',
  FAST:'Send after two matching headers',HEALTH_SECONDS:'Interval between log entries',
- ALERT_APP:'Tests never trigger phone alerts',ROUTES:'SAME code to channel',CHANNEL_POLICY:'Phone alerts by channel',
+ ALERT_APP:'Urgent notifications. MeshCore has no equivalent.',ROUTES:'SAME code to channel. Replaces the alert channels for that area.',MESHCORE_ROUTES:'SAME code to channel. Replaces the alert channels for that area.',CHANNEL_POLICY:'Phone alerts by channel',
+ NETWORK:'Each network keeps its own channels',PACKET_BYTES:'MeshCore uses at most 127',
+ ALERT_CHANNEL:'Choose any number',MESHCORE_CHANNEL:'Choose any number',TEST_CHANNEL:'None ignores tests',MESHCORE_TEST_CHANNEL:'None ignores tests',
+ CRITICAL_CHANNEL:critical,MESHCORE_CRITICAL_CHANNEL:critical,
  DRAFT_SECONDS:'Temporary captions before the final text',FORECAST_SECONDS:'Set to 0 for alerts only',
  PREVIEW_SECONDS:'Use auto, 0 to disable, or 3–25 seconds',LIVE_SECONDS:'Requires preview and forwarding off',
  RECORD_ALERTS:'Save accepted alerts as WAV files',DEDUP:'Skip repeat messages after a restart'
 };
-let groupIndex=0,showSaved=false;
+let groupIndex=0,showSaved=false,refreshChips=null,seen='';
 function statusNote(){
  if(!$('notice')||!management?.configured||!showSaved)return;
  const ready=state?.profile===management.target;
@@ -508,19 +533,20 @@ function settingField([name,label,def,rule]){
   const binary=Array.isArray(rule)&&rule.join()==='0,1'&&name!=='DELIVERY';
   if(binary){
     html='<input type="checkbox" role="switch"'+attrs+(value==='1'?' checked':'')+'>';
-  }else if(name==='TEST_CHANNEL'||name==='ALERT_CHANNEL'){
-    const choices=Array.from({length:8},(_,i)=>String(i));
-    if(name==='TEST_CHANNEL')choices.unshift('');
-    html='<select'+attrs+'>'+choices.map(v=>'<option value="'+v+'" '+(v===value?'selected':'')+'>'+(v===''?'Ignore tests':'Channel '+v)+'</option>').join('')+'</select>';
+  }else if(rule.channels){
+    wide=true;
+    html='<div class="chips" data-net="'+rule.channels+'"><input type="hidden"'+attrs+' value="'+esc(value)+'"></div>';
   }else if(Array.isArray(rule)&&typeof rule[0]==='string'){
     const options=rule.map(x=>{
       let desc=name==='DRAFT_SECONDS'&&x!=='0'?x+' seconds':x==='0'?'Off':x==='auto'?'Automatic':['FREQUENCY_HZ','BACKUP_HZ'].includes(name)?(+x/1e6).toFixed(3)+' MHz':x[0].toUpperCase()+x.slice(1);
       if(name.endsWith('_BACKEND'))desc={rtl:'RTL-SDR',alsa:'Scanner · ALSA',soapy:'SoapySDR',off:'Off'}[x];
-      if(name==='DELIVERY')desc=x==='0'?'Receive only':'Send to meshtasticd';
+      if(name==='DELIVERY')desc=x==='0'?'Receive only':'Send alerts';
+      if(name==='NETWORK')desc=netName[x]||'Meshtastic and MeshCore';
+      if(name.endsWith('_LINK'))desc=x.toUpperCase();
       if(name==='ALERT_APP')desc={critical:'Critical only',all:'All real alerts',off:'Off'}[x];
       return '<option value="'+esc(x)+'" '+(x===value?'selected':'')+'>'+esc(desc)+'</option>'
     });
-    wide=['FREQUENCY_HZ','DELIVERY','SDR_BACKEND','BACKUP_BACKEND','BACKUP_HZ'].includes(name)&&!lock;
+    wide=['FREQUENCY_HZ','DELIVERY','NETWORK','SDR_BACKEND','BACKUP_BACKEND','BACKUP_HZ'].includes(name)&&!lock;
     html='<select'+attrs+'>'+options.join('')+'</select>';
   }else{
     const range=Array.isArray(rule);
@@ -533,16 +559,26 @@ function settingField([name,label,def,rule]){
   const hint=lock?'Fixed for this feed':hints[name]||'';
   return '<label class="setting'+(wide?' wide':'')+'" for="'+key+'"><span>'+esc(label)+(hint?'<small>'+esc(hint)+'</small>':'')+'</span>'+html+'</label>'
 }
+const nets={meshtastic:['MESHTASTIC_LINK','DAEMON_ADDRESS','MESHTASTIC_PORT','ALERT_CHANNEL','TEST_CHANNEL','ROUTES','CHANNEL_POLICY','HOPS','TRACK_DELIVERY','CRITICAL_CHANNEL','ALERT_APP'],
+ meshcore:['MESHCORE_LINK','MESHCORE_ADDRESS','MESHCORE_PORT','MESHCORE_CHANNEL','MESHCORE_TEST_CHANNEL','MESHCORE_ROUTES','MESHCORE_CRITICAL_CHANNEL']};
+function nodePanel(id){
+  const mc=id==='meshcore';
+  return '<div class="node" data-node="'+id+'"><div class="row"><span class="dim" role="status"></span><button type="button" class="box right" data-act="list">Load channels from node</button></div>'+
+    '<details><summary>Add a channel to the node</summary><div class="row"><input data-in="name" aria-label="Channel name" placeholder="'+(mc?'#weather or a private name':'Name, up to 11 characters')+'" maxlength="31" autocomplete="off"><input data-in="key" aria-label="Channel key" placeholder="'+(mc?'32 hex characters, blank for a new key':'Base64 key, blank for a new key')+'" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" class="box" data-act="add">Add</button></div>'+
+    '<p class="dim">'+(mc?'A name starting with # is a public hashtag channel and needs no key.':'Written to the first unused slot.')+'</p></details><p class="key gold" hidden></p></div>'
+}
 function editSettings(wizard){
   const form=$('prefs');form.classList.add('managed');
-  const basics=['SDR_BACKEND','SDR_DEVICE','FREQUENCY_HZ','BACKUP_BACKEND','BACKUP_DEVICE','BACKUP_HZ','LOCATIONS','DELIVERY','DAEMON_ADDRESS','ALERT_CHANNEL','ALERT_APP','SAME_MODEL','FORECAST_SECONDS','RECORD_ALERTS'];
+  const basics=['SDR_BACKEND','SDR_DEVICE','FREQUENCY_HZ','BACKUP_BACKEND','BACKUP_DEVICE','BACKUP_HZ','LOCATIONS'];
+  const delivery=['DELIVERY','NETWORK','MESHTASTIC_LINK','DAEMON_ADDRESS','MESHTASTIC_PORT','ALERT_CHANNEL','MESHCORE_LINK','MESHCORE_ADDRESS','MESHCORE_PORT','MESHCORE_CHANNEL'];
+  const urgent=['CRITICAL_CHANNEL','MESHCORE_CRITICAL_CHANNEL','ALERT_APP'];
   const all=management.schema.flatMap(group=>group[1]);
-  const groups=wizard?[['1 · Station',basics.slice(0,7)],['2 · Mesh delivery',basics.slice(7,11)],['3 · Speech and recording',basics.slice(11)]].map(([label,list])=>[label,list.map(k=>all.find(f=>f[0]===k))]):management.schema;
+  const groups=wizard?[['1 · Station',basics],['2 · Mesh delivery',delivery],['3 · Critical alerts',urgent],['4 · Speech and recording',['SAME_MODEL','FORECAST_SECONDS','RECORD_ALERTS']]].map(([label,list])=>[label,list.map(k=>all.find(f=>f[0]===k))]):management.schema;
   form.innerHTML='<div class="row settingsHead"><h2>'+(wizard?'Set up receiver':'Settings')+'</h2><button id="logout" class="right">Sign out</button></div>'+
     '<div class="optionsLayout'+(wizard?' wizard':'')+'"><aside><select id="category" aria-label="Settings category">'+groups.map(([label],i)=>'<option value="'+i+'">'+label+'</option>').join('')+'</select>'+
     '<div class="find"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search settings"></div>'+
     '<div id="jump">'+groups.map(([label],i)=>'<button type="button" data-group="'+i+'">'+label+'</button>').join('')+'</div></aside>'+
-    '<form id="options">'+groups.map(([label,rows],i)=>'<div class="group"><h3>'+label+(management.locked&&i===0?'<small>'+esc(management.station)+'</small>':'')+'</h3>'+rows.map(settingField).join('')+'</div>').join('')+
+    '<form id="options">'+groups.map(([label,rows],i)=>'<div class="group"><h3>'+label+(management.locked&&i===0?'<small>'+esc(management.station)+'</small>':'')+'</h3>'+rows.map(f=>settingField(f)+(f[0]==='MESHTASTIC_PORT'?nodePanel('meshtastic'):f[0]==='MESHCORE_PORT'?nodePanel('meshcore'):'')).join('')+'<p class="off dim" hidden></p></div>').join('')+
     '<p id="empty" class="dim" hidden>No matching settings</p>'+
     '<div class="savebar row"><span id="notice" role="status"></span><button type="button" id="reset">Reset</button><button class="save" type="submit">'+(wizard?'Start receiver':'Save')+'</button></div>'+
     '<div class="dim" id="sysinfo"></div></form></div>';
@@ -567,6 +603,78 @@ function editSettings(wizard){
     }
   }
   inputs();
+  const field=k=>$('opt-'+k);
+  const uses=id=>field('NETWORK').value===id||field('NETWORK').value==='both';
+  function chips(){
+    for(const box of form.querySelectorAll('.chips')){
+      const input=box.querySelector('input'),id=box.dataset.net,node=known(id);
+      const chosen=input.value?input.value.split(',').map(Number):[];
+      const list=new Map((node?.channels||(id==='meshtastic'?[...Array(8).keys()].map(index=>({index,name:''})):[])).map(c=>[c.index,c.name]));
+      const all=[...new Set([...list.keys(),...chosen])].sort((a,b)=>a-b);
+      const focus=[...box.querySelectorAll('button')].indexOf(document.activeElement);
+      box.querySelectorAll('button').forEach(b=>b.remove());
+      for(const n of all){
+        const b=document.createElement('button'),on=chosen.includes(n),lost=node&&!list.has(n);
+        b.type='button';b.setAttribute('aria-pressed',on);b.classList.toggle('lost',!!lost);
+        b.textContent=lost?n+' · not on node':list.get(n)?n+' · '+list.get(n):'Channel '+n;
+        b.onclick=()=>{
+          input.value=(on?chosen.filter(x=>x!==n):[...chosen,n]).sort((a,b)=>a-b).join(',');
+          chips();changed()
+        };
+        box.append(b)
+      }
+      if(focus>=0)box.querySelectorAll('button')[focus]?.focus()
+    }
+    for(const el of form.querySelectorAll('.node')){
+      const node=known(el.dataset.node);
+      const text=node?(node.node||'Node')+' · '+node.channels.length+' channel'+(node.channels.length===1?'':'s'):'Channels not loaded yet';
+      if(!el.dataset.note)el.querySelector('[role=status]').textContent=text
+    }
+  }
+  function networks(){
+    for(const id of Object.keys(nets)){
+      const usb=field(id==='meshcore'?'MESHCORE_LINK':'MESHTASTIC_LINK').value==='usb';
+      for(const k of nets[id]){
+        if(!field(k))continue;
+        const hide=!uses(id)||(/ADDRESS$|^TRACK_/.test(k)&&usb)||(/_PORT$/.test(k)&&!usb);
+        field(k).closest('label').classList.toggle('inactive',hide)
+      }
+      form.querySelector('[data-node='+id+']').hidden=!uses(id)
+    }
+    form.querySelectorAll('.group').forEach((g,i)=>{
+      const label=Object.values(netName).find(n=>n===groups[i][0]),note=g.querySelector('.off');
+      note.hidden=!label||uses(label.toLowerCase());
+      note.textContent=(label||'')+' is off. Turn it on under Delivery → Send alerts over.'
+    })
+  }
+  form.querySelectorAll('.node').forEach(el=>{
+    const id=el.dataset.node,note=el.querySelector('[role=status]'),key=el.querySelector('.key');
+    const box=k=>el.querySelector('[data-in='+k+']');
+    const run=async action=>{
+      const name=box('name').value.trim();
+      if(action==='add'&&!name){box('name').focus();return}
+      if(action==='add'&&!confirm('Add '+name+' to the '+netName[id]+' node?'))return;
+      const buttons=el.querySelectorAll('button');
+      buttons.forEach(b=>b.disabled=true);key.hidden=true;
+      el.dataset.note=note.textContent=action==='add'?'Adding '+name+'…':'Reading the node…';note.className='dim';
+      try{
+        const values=Object.fromEntries(nets[id].slice(0,3).map(k=>[k,field(k).value.trim()]));
+        const {created,...node}=await control('/radio',{network:id,action,name,key:box('key').value.trim(),values});
+        management.radios={...management.radios,[id]:node};
+        if(state?.radios)state.radios[id]=node;
+        if(action==='add'){box('name').value=box('key').value='';el.querySelector('details').open=false}
+        if(created){key.hidden=false;key.textContent='Key for '+name+': '+created.key+' Copy it now to join from other devices. It is not shown again.'}
+        delete el.dataset.note;chips()
+      }catch(err){el.dataset.note=note.textContent=err.message;note.className='gold'}
+      buttons.forEach(b=>b.disabled=false)
+    };
+    el.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>run(b.dataset.act));
+    el.querySelectorAll('input').forEach(i=>{
+      i.oninput=e=>e.stopPropagation();
+      i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run('add')}}
+    })
+  });
+  chips();networks();refreshChips=chips;
   function show(i){
     if(i!==undefined){groupIndex=+i;$('search').value=''}
     const q=$('search').value.trim().toLowerCase();
@@ -594,7 +702,7 @@ function editSettings(wizard){
     $('notice').className='';
     txt('notice',edits.some(c=>/BACKUP_|SDR_|FREQUENCY_HZ/.test(c.name))?'Retune when idle':edits.length?edits.length+' unsaved':wizard?'':'Up to date')
   };
-  $('options').oninput=changed;changed();
+  $('options').oninput=()=>{networks();changed()};changed();
   if(!wizard&&state?.profile!==management.target){showSaved=true;statusNote()}
   window.onbeforeunload=e=>{if($('options')&&changes().length){e.preventDefault();e.returnValue=''}};
   $('logout').onclick=async()=>{window.onbeforeunload=null;await control('/logout',{});location.reload()};
@@ -603,10 +711,10 @@ function editSettings(wizard){
   $('options').onsubmit=async e=>{
     e.preventDefault();
     if(!wizard&&!changes().length)return;
-    const values=Object.fromEntries(controls.map(c=>[c.name,valueOf(c)]));
-    for(const k of ['LOCATIONS','ROUTES','CHANNEL_POLICY'])values[k]=values[k].trim().replace(/\s*([,=])\s*/g,'$1');
+    const values={...management.values,...Object.fromEntries(controls.map(c=>[c.name,valueOf(c)]))};
+    for(const k of ['LOCATIONS','ROUTES','CHANNEL_POLICY','MESHCORE_ROUTES'])values[k]=values[k].trim().replace(/\s*([,=])\s*/g,'$1');
     const sending=values.DELIVERY==='1';
-    if(sending&&!confirm('Apply settings with live Meshtastic delivery? Phone alerts follow the selected channel policies.'))return;
+    if(sending&&!confirm('Send live alerts over '+(netName[values.NETWORK]||'Meshtastic and MeshCore')+'? Real warnings will go out on the chosen channels.'))return;
     const btn=e.target.querySelector('.save');btn.disabled=true;txt('notice','Saving…');
     try{
       await control('/settings',{revision:management.revision,values,confirm:sending});
@@ -615,6 +723,7 @@ function editSettings(wizard){
         $('prefs').replaceChildren();nav('monitor');poll();window.scrollTo(0,0);return
       }
       for(const c of controls)if(c.type!=='checkbox')c.value=management.values[c.name];
+      chips();
       changed();showSaved=true;statusNote()
     }catch(err){btn.disabled=false;$('notice').className='gold';txt('notice',err.message)}
   }
@@ -629,7 +738,7 @@ async function initWeb(){
       $('speechControls').hidden=false;
       $('tune').onclick=()=>{
         nav('prefs');
-        document.querySelector('[data-group="3"]')?.click();
+        document.querySelector('[data-group="'+management.schema.findIndex(g=>g[0]==='Speech')+'"]')?.click();
       };
       if(!management.configured){nav('prefs');txt('link','Setup');return}
     }
@@ -642,7 +751,7 @@ function liveSummary(){
   const source=management?.station||selectedInput?.label||((c.frequency&&+c.frequency)?(+c.frequency/1e6).toFixed(3)+' MHz':'Audio input');
   const monitorOnly=state.link==='Simulation';
   txt('sourceName','Live receiver');
-  txt('link',monitorOnly?'Receive only':'Mesh · '+state.link);
+  txt('link',monitorOnly?'Receive only':meshText());
   txt('sub',(management?.station&&!state.events.some(e=>e.kind==='header')?(+c.frequency/1e6).toFixed(3)+' MHz':source)+'   /   '+(monitorOnly?'Mesh off':state.link));
   const rows=state.events.filter(e=>e.kind==='transcript'&&!e.data.key).slice(-4).reverse();
   if(rows.length && state.events.filter(e=>e.kind==='header').at(-1)?.t>rows[0].t)return;

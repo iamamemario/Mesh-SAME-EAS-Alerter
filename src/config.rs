@@ -1,4 +1,39 @@
+use crate::radio::{Endpoint, Network};
 use clap::Parser;
+#[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq, Eq)]
+pub enum Networks {
+    Meshtastic,
+    Meshcore,
+    Both,
+}
+/// Channel indexes such as `0` or `0,3`. `none` clears a default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Channels(pub Vec<u32>);
+impl std::ops::Deref for Channels {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] {
+        &self.0
+    }
+}
+fn channels(s: &str, max: u32) -> Result<Channels, String> {
+    let mut out = vec![];
+    if !s.is_empty() && s != "none" {
+        for item in s.split(',') {
+            let n = channel(item.trim(), max)?;
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    Ok(Channels(out))
+}
+// Meshtastic nodes have 8 channels. MeshCore builds vary, up to a one-byte index.
+fn mt_channels(s: &str) -> Result<Channels, String> {
+    channels(s, 7)
+}
+fn mc_channels(s: &str) -> Result<Channels, String> {
+    channels(s, 254)
+}
 #[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq, Eq)]
 pub enum AlertApp {
     Critical,
@@ -17,6 +52,30 @@ fn location(s: &str) -> Result<String, String> {
 #[derive(Parser, Debug, Clone)]
 #[command(version, about = "Decode signed little-endian mono PCM from stdin")]
 pub struct Args {
+    /// Mesh networks that carry alerts
+    #[arg(long, value_enum, default_value = "meshtastic")]
+    pub network: Networks,
+    /// MeshCore companion TCP host:port
+    #[arg(long, conflicts_with_all=["meshcore_port","simulate","coast_guard"])]
+    pub meshcore_host: Option<String>,
+    /// MeshCore companion serial device (default: single USB port)
+    #[arg(long, conflicts_with_all=["simulate","coast_guard"])]
+    pub meshcore_port: Option<String>,
+    /// MeshCore channels for alerts, e.g. 0,3
+    #[arg(long, default_value = "0", value_parser=mc_channels)]
+    pub meshcore_channel: Channels,
+    /// MeshCore channels for critical alerts (default: the alert channels)
+    #[arg(long, default_value = "none", value_parser=mc_channels)]
+    pub meshcore_critical_channel: Channels,
+    /// MeshCore channels for tests. Tests are ignored unless set
+    #[arg(long, default_value = "none", value_parser=mc_channels)]
+    pub meshcore_test_channel: Channels,
+    /// Route a SAME area to a MeshCore channel, e.g. 006085=2 (repeatable)
+    #[arg(long, value_delimiter=',', value_parser=mc_route, conflicts_with="coast_guard")]
+    pub meshcore_route: Vec<(String, u32)>,
+    /// Meshtastic channels for critical alerts (default: the alert channels)
+    #[arg(long, default_value = "none", value_parser=mt_channels)]
+    pub critical_channel: Channels,
     #[arg(skip)]
     pub profile: std::collections::BTreeMap<String, String>,
     /// Read-only web monitor on 127.0.0.1 (optional port, default 8787)
@@ -71,7 +130,7 @@ pub struct Args {
     /// Minimum spacing between live writes in milliseconds
     #[arg(long, default_value_t=2000, value_parser=clap::value_parser!(u64).range(0..=60000))]
     pub packet_gap_ms: u64,
-    /// Maximum text bytes per packet, preserving UTF-8 boundaries
+    /// Maximum text bytes per packet, preserving UTF-8 boundaries (MeshCore uses at most 127)
     #[arg(long, default_value_t=200, value_parser=clap::value_parser!(u16).range(40..=200))]
     pub packet_bytes: u16,
     /// Timeout per connect or I/O operation in milliseconds
@@ -89,14 +148,15 @@ pub struct Args {
     /// Serial device (default: single USB port)
     #[arg(long)]
     pub port: Option<String>,
-    #[arg(long,short,default_value_t=0,value_parser=clap::value_parser!(u32).range(0..=7))]
-    pub alert_channel: u32,
+    /// Meshtastic channels for alerts, e.g. 0,3
+    #[arg(long,short,default_value="0",value_parser=mt_channels)]
+    pub alert_channel: Channels,
     /// Use ALERT_APP for critical headers, all active alerts, or none
     #[arg(long, value_enum, default_value = "critical")]
     pub alert_app: AlertApp,
-    /// Ignore tests unless set
-    #[arg(long,short,value_parser=clap::value_parser!(u32).range(0..=7))]
-    pub test_channel: Option<u32>,
+    /// Meshtastic channels for tests. Tests are ignored unless set
+    #[arg(long,short,default_value="none",value_parser=mt_channels)]
+    pub test_channel: Channels,
     #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u32).range(1..=7))]
     pub hops: u32,
     #[arg(long,short,default_value_t=48000,value_parser=clap::value_parser!(u32).range(8000..=96000))]
@@ -156,24 +216,88 @@ impl Args {
     pub fn tcp(&self) -> Option<&str> {
         self.meshtasticd.as_deref().or(self.host.as_deref())
     }
+    pub fn enabled(&self, network: Network) -> bool {
+        !self.coast_guard
+            && match network {
+                Network::Meshtastic => self.network != Networks::Meshcore,
+                Network::Meshcore => self.network != Networks::Meshtastic,
+            }
+    }
+    pub fn endpoint(&self, network: Network) -> Endpoint {
+        let (host, port) = match network {
+            Network::Meshtastic => (self.tcp(), &self.port),
+            Network::Meshcore => (self.meshcore_host.as_deref(), &self.meshcore_port),
+        };
+        match host {
+            Some(h) => Endpoint::Tcp(h.into()),
+            None => Endpoint::Serial(port.clone()),
+        }
+    }
+    /// Two radios cannot share a serial port or both pick the only one.
+    pub fn distinct_radios(&self) -> bool {
+        self.simulate
+            || !Network::ALL.into_iter().all(|n| self.enabled(n))
+            || match Network::ALL.map(|n| self.endpoint(n)) {
+                [Endpoint::Serial(a), Endpoint::Serial(b)] => a.is_some() && b.is_some() && a != b,
+                [a, b] => a != b,
+            }
+    }
+    pub fn alert_channels(&self, network: Network) -> &[u32] {
+        match network {
+            Network::Meshtastic => &self.alert_channel,
+            Network::Meshcore => &self.meshcore_channel,
+        }
+    }
+    pub fn critical_channels(&self, network: Network) -> &[u32] {
+        match network {
+            Network::Meshtastic => &self.critical_channel,
+            Network::Meshcore => &self.meshcore_critical_channel,
+        }
+    }
+    pub fn test_channels(&self, network: Network) -> &[u32] {
+        match network {
+            Network::Meshtastic => &self.test_channel,
+            Network::Meshcore => &self.meshcore_test_channel,
+        }
+    }
+    pub fn routes(&self, network: Network) -> &[(String, u32)] {
+        match network {
+            Network::Meshtastic => &self.route,
+            Network::Meshcore => &self.meshcore_route,
+        }
+    }
+    /// Text bytes per packet on one network.
+    pub fn budget(&self, network: Network) -> usize {
+        let limit = usize::from(self.packet_bytes);
+        match network {
+            Network::Meshtastic => limit,
+            Network::Meshcore => limit.min(crate::meshcore::TEXT_BYTES),
+        }
+    }
 }
 
-fn channel(s: &str) -> Result<u32, String> {
+fn channel(s: &str, max: u32) -> Result<u32, String> {
     s.parse::<u32>()
         .ok()
-        .filter(|v| *v <= 7)
-        .ok_or_else(|| "expected channel 0–7".into())
+        .filter(|v| *v <= max)
+        .ok_or_else(|| format!("expected channel 0–{max}"))
+}
+fn pair(s: &str, max: u32) -> Result<(String, u32), String> {
+    let (code, ch) = s.split_once('=').ok_or("expected SAME_CODE=CHANNEL")?;
+    Ok((location(code)?, channel(ch, max)?))
 }
 fn route(s: &str) -> Result<(String, u32), String> {
-    let (code, ch) = s.split_once('=').ok_or("expected SAME_CODE=CHANNEL")?;
-    Ok((location(code)?, channel(ch)?))
+    pair(s, 7)
+}
+fn mc_route(s: &str) -> Result<(String, u32), String> {
+    pair(s, 254)
 }
 fn policy(s: &str) -> Result<(u32, AlertApp), String> {
     let (ch, mode) = s
         .split_once('=')
         .ok_or("expected CHANNEL=critical|all|off")?;
     Ok((
-        channel(ch)?,
+        channel(ch, 7)?,
         <AlertApp as clap::ValueEnum>::from_str(mode, false)?,
     ))
 }
@@ -217,6 +341,43 @@ mod tests {
         for flag in ["--simulate", "--port=tty", "--host=other:4403"] {
             assert!(Args::try_parse_from(["app", "--meshtasticd", flag]).is_err())
         }
+    }
+
+    #[test]
+    fn network_choice_and_channel_lists() {
+        let on = |flags: &[&str]| {
+            let args = Args::try_parse_from([&["app"], flags].concat()).unwrap();
+            Network::ALL.map(|n| args.enabled(n))
+        };
+        assert_eq!(on(&[]), [true, false]);
+        assert_eq!(on(&["--network", "meshcore"]), [false, true]);
+        assert_eq!(on(&["--network", "both"]), [true, true]);
+        let args = Args::parse_from(["app", "-a", "1,3,1", "--meshcore-channel", "none"]);
+        assert_eq!(args.alert_channels(Network::Meshtastic), [1, 3]);
+        assert!(args.alert_channels(Network::Meshcore).is_empty());
+        assert_eq!(args.budget(Network::Meshcore), 127);
+        for flags in [
+            ["-a", "8"],
+            ["-a", "1,,2"],
+            ["--meshcore-channel", "255"],
+            ["--network", "none"],
+        ] {
+            assert!(Args::try_parse_from([&["app"], &flags[..]].concat()).is_err());
+        }
+    }
+    #[test]
+    fn two_radios_need_two_ports() {
+        let distinct = |flags: &[&str]| {
+            Args::try_parse_from([&["app", "--network", "both"], flags].concat())
+                .unwrap()
+                .distinct_radios()
+        };
+        assert!(!distinct(&[]));
+        assert!(!distinct(&["--port", "a"]));
+        assert!(!distinct(&["--port", "a", "--meshcore-port", "a"]));
+        assert!(distinct(&["--port", "a", "--meshcore-port", "b"]));
+        assert!(distinct(&["--meshtasticd"]));
+        assert!(distinct(&["--simulate"]));
     }
 
     #[test]

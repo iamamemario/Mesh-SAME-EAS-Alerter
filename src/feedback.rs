@@ -1,18 +1,20 @@
 //! Feedback is advisory. A broadcast acknowledgment cannot prove delivery to a phone.
 use meshtastic::protobufs::{
-    FromRadio, PortNum, Routing, Telemetry, from_radio::PayloadVariant as In, mesh_packet, routing,
-    telemetry,
+    Channel, FromRadio, PortNum, Routing, Telemetry, from_radio::PayloadVariant as In, mesh_packet,
+    routing, telemetry,
 };
 use prost::Message;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     time::{Duration, Instant},
 };
 
 #[derive(Default)]
 pub struct Feedback {
     buffer: Vec<u8>,
-    local: Option<u32>,
+    pub local: Option<u32>,
+    pub node: String,
+    pub channels: BTreeMap<i32, Channel>,
     pending: HashMap<u32, (Instant, Option<String>)>,
     pub rejected: Vec<String>,
     full: Option<Instant>,
@@ -77,6 +79,12 @@ impl Feedback {
     pub fn handle(&mut self, msg: FromRadio) {
         match msg.payload_variant {
             Some(In::MyInfo(m)) => self.local = Some(m.my_node_num),
+            Some(In::NodeInfo(n)) if self.local == Some(n.num) => {
+                self.node = n.user.map(|u| u.long_name).unwrap_or_default();
+            }
+            Some(In::Channel(c)) => {
+                self.channels.insert(c.index, c);
+            }
             Some(In::QueueStatus(q)) => {
                 if q.maxlen > 0 {
                     self.full = (q.free == 0).then(Instant::now);

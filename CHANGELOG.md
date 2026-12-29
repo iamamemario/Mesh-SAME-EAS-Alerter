@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### MeshCore
+
+- Send alerts over Meshtastic, MeshCore or both. Connect a MeshCore companion node by USB or TCP. Existing installations stay on Meshtastic until changed.
+- Choose several channels for alerts and for tests on each network. **Critical alerts** can use separate channels.
+- Load channel names from either node in the dashboard, or add a channel to the node there.
+- Meshtastic can now use USB from the dashboard and service, not only TCP.
+- Each radio sends independently. A disconnected radio no longer holds up other output.
+- Fix first setup, where **Start receiver** failed in the browser before saving.
+
+Tested against stand-in nodes. Physical MeshCore radios still need validation.
+
 ## v0.9.0-beta.2
 
 ### Earlier speech over Meshtastic

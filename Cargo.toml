@@ -17,6 +17,8 @@ sameold = { version = "0.6", default-features = false }
 serialport = { version = "4", default-features = false }
 strum = "0.27"
 httparse = "1.10"
+ring = "0.17"
+base64 = "0.22"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 
 [build-dependencies]

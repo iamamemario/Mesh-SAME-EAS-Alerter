@@ -1,6 +1,6 @@
 # SAME Alerter for 64-bit Raspberry Pi OS
 
-Use one or two receivers. Mesh delivery requires a configured radio and meshtasticd. The included Linux ARM64 binaries and both trained WXWhisper models work offline. No compiler or Python environment is needed for reception or speech. Allow about 2 GB for the installed files plus space for the download, extraction and recordings. First installation may need network access for device tools. Configure meshtasticd separately and check your radio channel.
+Use one or two receivers. Mesh delivery requires a configured Meshtastic or MeshCore radio, connected by USB or TCP. For MeshCore, build the bundle from this fork. The included Linux ARM64 binaries and both trained WXWhisper models work offline. No compiler or Python environment is needed for reception or speech. Allow about 2 GB for the installed files plus space for the download, extraction and recordings. First installation may need network access for device tools. Configure the radio, and meshtasticd if you use it, separately. Load and choose its channels under **Settings**.
 
 ## Start with the dashboard
 
@@ -91,7 +91,7 @@ Tests, administrative messages, statements, unknown codes, expired or future hea
 
 ## Update and rollback
 
-From the next trusted bundle, run `sudo ./setup update`. Settings and WAVs stay in place. Older configurations keep their LIVE_SECONDS setting. To switch to previews set PREVIEW_SECONDS=auto and LIVE_SECONDS=0. Set ALERT_APP=off and clear CHANNEL_POLICY to use only ordinary text. The WXWhisper beta update includes both status adapters and reuses the installed base weights after checksum verification. SAME_STATUS=0 disables the additional speech check. Use the full bundle when models change. The installer checks file hashes, reuses identical weights, retains the previous release and restarts only an already active service. Run `sudo ./setup rollback` to switch back. A restart interrupts a capture in progress. Unit customizations belong in systemd drop-ins. The bundled checksums detect corruption and do not authenticate a download.
+From the next trusted bundle, run `sudo ./setup update`. Settings and WAVs stay in place. Older configurations keep their LIVE_SECONDS setting. To switch to previews set PREVIEW_SECONDS=auto and LIVE_SECONDS=0. Set ALERT_APP=off and clear CHANNEL_POLICY to use only ordinary text. The WXWhisper beta update includes both status adapters and reuses the installed base weights after checksum verification. SAME_STATUS=0 disables the additional speech check. Use the full bundle when models change. The installer checks file hashes, reuses identical weights, retains the previous release and restarts only an already active service. Run `sudo ./setup rollback` to switch back. Releases without MeshCore cannot read settings saved by this version, so copy /var/lib/same-alerter/settings.json before the first update and restore it after such a rollback. A restart interrupts a capture in progress. Unit customizations belong in systemd drop-ins. The bundled checksums detect corruption and do not authenticate a download.
 
 ## Benchmark without a radio
 

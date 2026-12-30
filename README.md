@@ -10,9 +10,9 @@
 
 Listen to NOAA Weather Radio, decode **Specific Area Message Encoding (SAME)** headers, and forward alerts for your area over Meshtastic, MeshCore or both. The Rust receiver can run offline. It can send the first packet as soon as it confirms the header, while the spoken bulletin is still playing.
 
-**[v0.9.0-beta.2 · Hardware beta](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/tag/v0.9.0-beta.2)** · [Pi setup](etc/pi/README.md) · [Receiver reference](docs/receiver.md) · [Speech](speech/README.md) · [Changelog](CHANGELOG.md)
+**[v0.9.0-beta.2 · Hardware beta](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/tag/v0.9.0-beta.2)** · [Installation notes](etc/pi/README.md) · [Receiver reference](docs/receiver.md) · [Speech](speech/README.md) · [Changelog](CHANGELOG.md)
 
-**This fork adds MeshCore.** The release downloads linked here come from the upstream project and support Meshtastic only. For MeshCore, [build this fork](docs/receiver.md#meshcore).
+**This fork adds MeshCore.** Release downloads come from the upstream project and support Meshtastic only. [Install from this fork](#install) for both.
 
 **Getting started** · Leave the dashboard on **Receive only** while you set up. Use `--simulate` for recordings. Keep your usual official alerts enabled alongside this beta.
 
@@ -35,33 +35,39 @@ Captured in the iPhone Simulator using a debug build of the [Meshtastic Apple cl
 
 </details>
 
-## Start on a Raspberry Pi
+## Install
 
-Use **64-bit Raspberry Pi OS**, an antenna and an RTL-SDR, compatible SoapySDR receiver or scanner audio input. The full bundle includes the receiver, WXWhisper and both English speech models. Allow space for the 2 GB download, extraction, installation and recordings.
+Works on a fresh **Debian 12 or 13**, **Raspberry Pi OS or Raspbian**, or **DietPi**, on 64-bit PCs and on 32-bit or 64-bit Raspberry Pis. You need an antenna and an RTL-SDR, compatible SoapySDR receiver or scanner audio input, plus about 3 GB of free disk.
 
-1. Download [install-arm64.tar](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/download/v0.9.0-beta.2/install-arm64.tar) and [SHA256SUMS](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/download/v0.9.0-beta.2/SHA256SUMS) into an empty directory.
-2. Check the download and start the dashboard. Stop if verification fails.
+```sh
+sudo apt update && sudo apt install -y git
+```
 
-   ```sh
-   sha256sum --check --ignore-missing SHA256SUMS &&
-     tar -xf install-arm64.tar &&
-     cd SAME-Pi &&
-     sudo ./setup start
-   ```
+```sh
+git clone https://github.com/iamamemario/Meshtastic-SAME-EAS-Alerter.git && cd Meshtastic-SAME-EAS-Alerter
+```
 
-3. Open the printed HTTPS address on a phone or computer on the same trusted network. Compare the certificate fingerprint with the terminal before entering the pairing code. Keep the code private.
-4. Choose your input, station and six-digit [SAME area codes](data/us.csv). Leave **Mesh output** on **Receive only**. Press **Start receiver**, listen to the station and check reception during a scheduled test.
-5. To send live alerts, connect a configured Meshtastic or MeshCore node. See [Choose the mesh](#choose-the-mesh). Confirm the channel, area filters and phone policy before enabling delivery. Keep the dashboard and daemon off the public internet.
+```sh
+./install.sh
+```
 
-Already using the managed Pi service? Download the [smaller update](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/download/v0.9.0-beta.2/update-arm64.tar.gz) and follow the [update and rollback guide](etc/pi/README.md#update-and-rollback). The update reuses installed weights. Schedule upgrades between alerts because service restarts interrupt reception. For an older standalone installation, use the full bundle and review the settings before switching over.
+The installer adds the system packages it needs, builds the receiver and starts it as a service that also runs at boot. It takes minutes on a PC and can take an hour or more on a small Pi. For a scanner on a sound card, use `./install.sh alsa`.
+
+1. Open the printed HTTPS address on a phone or computer on the same trusted network. The certificate is self-signed, so expect a browser warning. Compare its fingerprint with the terminal before entering the pairing code. Keep the code private.
+2. Choose your input, station and six-digit [SAME area codes](data/us.csv). Leave **Mesh output** on **Receive only**. Press **Start receiver**, listen to the station and check reception during a scheduled test.
+3. To send live alerts, connect a configured Meshtastic or MeshCore node. See [Choose the mesh](#choose-the-mesh). Confirm the channel, area filters and phone policy before enabling delivery. Keep the dashboard and mesh node off the public internet.
+
+**Speech recognition** is optional. Add it now or later with `./install.sh --speech small`. It needs a 64-bit system, 2 GB of memory and 8 GB of free disk. Alerts do not depend on it.
+
+**Update** with `git pull && ./install.sh`. Settings and recordings are kept. Schedule updates between alerts because a restart interrupts reception. See [platform notes, updates and rollback](etc/pi/README.md).
 
 ## Choose an input
 
 | Fresh installation | Command | Device selection |
 | --- | --- | --- |
-| RTL-SDR | `sudo ./setup start rtl` | USB index or unique serial. Choose a station or run the startup scan. |
-| SoapySDR, experimental | `sudo ./setup start soapy` | Install [rx_fm](https://github.com/rxseger/rx_tools) and the appropriate driver first. Choose a fixed station. |
-| Scanner audio | `sudo ./setup start alsa` | Choose the ALSA input, such as `plughw:1,0`. Tune the scanner manually. |
+| RTL-SDR | `./install.sh` | USB index or unique serial. Choose a station or run the startup scan. |
+| SoapySDR, experimental | `./install.sh soapy` | Install [rx_fm](https://github.com/rxseger/rx_tools) and the appropriate driver first. Choose a fixed station. |
+| Scanner audio | `./install.sh alsa` | Choose the ALSA input, such as `plughw:1,0`. Tune the scanner manually. |
 
 Under **Settings → Receiver**, add a second physical receiver to listen on two frequencies continuously. Both inputs decode independently. Matching alerts share a delivery queue with duplicate suppression. The audio monitor follows the primary and switches to the backup if the primary goes quiet or stops.
 

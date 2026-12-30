@@ -78,7 +78,14 @@ class Service(unittest.TestCase):
                 KEEP_RECORDINGS="4",
                 SAME_MODEL="medium",
                 LIVE_SECONDS="25",
+                SAME_MODELS=folder,
             )
+            # A model that is not installed must not stop alerts.
+            result = subprocess.check_output([LAUNCHER], env=env, text=True, stderr=subprocess.DEVNULL)
+            self.assertNotIn("--transcribe", result)
+            for model in ("small", "medium"):
+                (Path(folder) / model).mkdir()
+                (Path(folder) / model / "weights.npz").touch()
             result = subprocess.check_output([LAUNCHER], env=env, text=True)
             self.assertIn("--keep-recordings\n4", result)
             self.assertIn("--transcribe\nwxwhisper\n--live-seconds\n25\nq8", result)

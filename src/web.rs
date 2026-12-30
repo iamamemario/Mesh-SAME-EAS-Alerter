@@ -769,6 +769,18 @@ impl Web {
             v["DELIVERY"] == "0" || input["confirm"] == true,
             "Confirm live delivery first"
         );
+        if let Some(models) = std::env::var_os("SAME_MODELS") {
+            let model = &v["SAME_MODEL"];
+            ensure!(
+                model == "off"
+                    || *model == cfg.values["SAME_MODEL"]
+                    || PathBuf::from(models)
+                        .join(model)
+                        .join("weights.npz")
+                        .exists(),
+                "The {model} speech model is not installed. Run ./install.sh --speech {model} on the receiver, or turn speech off."
+            );
+        }
         ensure!(
             self.opts.feed.is_none() || cfg.values["FREQUENCY_HZ"] == v["FREQUENCY_HZ"],
             "Fixed external source"

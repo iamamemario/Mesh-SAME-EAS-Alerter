@@ -72,14 +72,12 @@ Use `--host 192.168.1.20:4403` instead of a serial path for TCP. With neither op
 
 ## MeshCore
 
-Use a node with **companion** firmware for USB or WiFi. The receiver uses the same companion protocol as the MeshCore apps and `meshcore-cli`. Repeater, room server and Bluetooth-only firmware cannot be used. Upstream release downloads do not include MeshCore, so build this fork.
+Use a node with **companion** firmware for USB or WiFi. The receiver uses the same companion protocol as the MeshCore apps and `meshcore-cli`. Repeater, room server and Bluetooth-only firmware cannot be used. Upstream release downloads do not include MeshCore, so [install from this fork](../README.md#install). To run it by hand instead:
 
 ```sh
 cargo build --release --locked
 rtl_fm -f 162550000 -s 48000 -r 48000 | target/release/Meshtastic-SAME-EAS-Alerter --network meshcore --meshcore-port /dev/ttyACM0 --meshcore-channel 0,2 --meshcore-critical-channel 5
 ```
-
-For a Pi bundle, follow [Raspberry Pi setup](#raspberry-pi-setup).
 
 | Option | Service setting | Behavior |
 |---|---|---|
@@ -132,9 +130,9 @@ Both TCP options connect at startup, skip the node database (configuration ID 69
 
 ### Raspberry Pi setup
 
-See the [64-bit Pi install and update guide](../etc/pi/README.md). The packaged installer uses `sudo ./setup install FREQUENCY_HZ CHANNEL` and leaves live delivery stopped. Edit `/etc/default/same-alerter`. Install and configure meshtasticd separately. From a new bundle, `sudo ./setup update` preserves configuration and recordings. Use `sudo ./setup rollback` to switch back.
+Use `./install.sh` as described in [Install](../README.md#install). See also the [platform notes and update guide](../etc/pi/README.md). The packaged installer uses `sudo ./setup install FREQUENCY_HZ CHANNEL` and leaves live delivery stopped. Edit `/etc/default/same-alerter`. Install and configure meshtasticd separately. From a new bundle, `sudo ./setup update` preserves configuration and recordings. Use `sudo ./setup rollback` to switch back.
 
-Build a bundle on ARM64 Linux using `speech/setup both cpu` followed by `scripts/package-pi.sh target/release /tmp/SAME-Pi-arm64`. Supply an unused output path. The same script accepts a cross-compiled release directory. Weights are kept outside Git.
+Build a bundle by hand using `speech/setup both cpu` followed by `scripts/package-pi.sh target/release ~/SAME-Pi`. Supply an unused output path on disk. Add `off`, `small` or `medium` to choose the speech models. The same script accepts a cross-compiled release directory. Weights are kept outside Git.
 
 Use `--record-dir /path/to/recordings --keep-recordings 50` for private WAV files with header pre-roll. Recording runs independently from transcription and is disabled by default. Omit the retention option for unlimited storage. Use `--transcribe speech/transcribe --persistent --preview-seconds 5` for a warm local preview followed by a complete final pass. With a local speech executable, `--live-seconds 25` emits partial transcripts near pauses without waiting for end-of-message. This option conflicts with forwarding transcripts.
 
@@ -253,7 +251,7 @@ The managed service reopens only the stalled input after WATCHDOG_SECONDS (30 se
 
 ## Web dashboard
 
-On 64-bit Pi OS, unpack the full bundle. On a managed installation, unpack the update and run `sudo ./setup update` first. In the extracted SAME-Pi directory, run this command.
+A system installed with `./install.sh` already has the dashboard. For a release download on 64-bit Pi OS, unpack the full bundle. On a managed installation, unpack the update and run `sudo ./setup update` first. In the extracted SAME-Pi directory, run this command.
 
 ```sh
 sudo ./setup start

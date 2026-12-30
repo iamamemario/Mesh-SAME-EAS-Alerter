@@ -1,4 +1,22 @@
-# SAME Alerter for 64-bit Raspberry Pi OS
+# SAME Alerter on Debian, Raspberry Pi OS and DietPi
+
+Run `./install.sh` from a checkout of this repository. See [Install](../../README.md#install). It builds a bundle for your system and passes it to the `setup` program described below. Run `./install.sh --build-only` to make the bundle in target/bundle without installing it, for example to copy it to another machine of the same type and system version.
+
+| System | Processor | Speech |
+|---|---|---|
+| Debian 12 and 13 | amd64, arm64, armhf | 64-bit only |
+| Raspberry Pi OS or Raspbian, 64-bit | Pi 3 and newer, Zero 2 W | Yes |
+| Raspberry Pi OS or Raspbian, 32-bit | Every Pi | No |
+| DietPi | Same as the Debian or Raspbian it is based on | 64-bit only |
+
+- **Memory**: the build itself fits in 512 MB when limited to one job, which the installer does on small systems. A 512 MB board also has to run the system, so add swap if the build stops with `Killed`. Or run `--build-only` on a larger machine with the same system and copy target/bundle over.
+- **Rust** is downloaded into target/toolchain, because Debian's version is too old. Delete the target folder to reclaim the space after installing. The next update then downloads and builds everything again.
+- **RTL-SDR Blog V4** needs Debian 13 or a system based on it. Debian 12 ships an older driver that cannot tune it.
+- **DietPi** keeps /tmp and logs in memory. The installer builds inside the checkout instead, and settings and recordings are on disk, but `journalctl` output is lost at reboot. Enable sound under `dietpi-config` before using scanner audio.
+- **Clock**: alerts expire by UTC time. Check `timedatectl` after installing on a board without a clock battery.
+- **Address**: the dashboard uses the address the system had at installation. Reserve it on your router. After a change, run `sudo etc/pi/setup web NEW_ADDRESS` from the checkout.
+
+The commands below use `sudo ./setup` from an extracted release. From a checkout, use `sudo etc/pi/setup` for `start`, `web`, `devices` and `rollback`.
 
 Use one or two receivers. Mesh delivery requires a configured Meshtastic or MeshCore radio, connected by USB or TCP. For MeshCore, build the bundle from this fork. The included Linux ARM64 binaries and both trained WXWhisper models work offline. No compiler or Python environment is needed for reception or speech. Allow about 2 GB for the installed files plus space for the download, extraction and recordings. First installation may need network access for device tools. Configure the radio, and meshtasticd if you use it, separately. Load and choose its channels under **Settings**.
 

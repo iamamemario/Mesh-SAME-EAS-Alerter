@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export SAME_MODELS=${SAME_MODELS:-/opt/same-alerter/current/models}
 if [[ -n ${WEB_LISTEN:-} ]]; then
     exec Meshtastic-SAME-EAS-Alerter web --listen "$WEB_LISTEN" --dir /var/lib/same-alerter \
         --credentials /etc/same-alerter-web --launcher /opt/same-alerter/current/same-receiver
@@ -94,8 +95,13 @@ if [[ -n ${VOICE_SECONDS:-} ]]; then args+=(--voice-seconds "$VOICE_SECONDS"); f
 if [[ ${RECORD_ALERTS:-0} == 1 ]]; then
     args+=(--record-dir "${SAME_DATA_DIR:-/var/lib/same-alerter}/recordings" --keep-recordings "${KEEP_RECORDINGS:-50}")
 fi
-export SAME_MODELS=${SAME_MODELS:-/opt/same-alerter/current/models}
-case ${SAME_MODEL:-off} in
+model=${SAME_MODEL:-off}
+if [[ $model =~ ^(small|medium)$ && ! -f $SAME_MODELS/$model/weights.npz ]]; then
+    # Alerts matter more than captions, so carry on without them.
+    echo "The $model speech model is not installed. Continuing without speech." >&2
+    model=off
+fi
+case $model in
     small|medium)
         export SAME_PRECISION=${SAME_PRECISION:-q8}
         args+=(--persistent --transcribe wxwhisper)

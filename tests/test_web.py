@@ -202,3 +202,25 @@ while n := sys.stdin.buffer.read(4):
                 finally:
                     (root / 'go').touch()
             self.assertEqual((root / 'calls').read_text().splitlines(), ["4", "6", "6"])
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("openssl"), "Unix with OpenSSL")
+class Models(unittest.TestCase):
+    req = Web.req
+
+    def setUp(self):
+        models = tempfile.TemporaryDirectory()
+        self.addCleanup(models.cleanup)
+        self.models = Path(models.name)
+        with patch.dict(os.environ, SAME_MODELS=models.name, SAME_MODEL="off"):
+            Web.setUp(self)
+
+    def test_only_installed_speech_models_can_be_chosen(self):
+        self.req("/pair", 200, {"code": self.code})
+        cfg = self.req("/settings", 200)
+        self.assertEqual(cfg["values"]["SAME_MODEL"], "off")
+        cfg["values"]["SAME_MODEL"] = "small"
+        self.assertIn("not installed", self.req("/settings", 400, cfg))
+        (self.models / "small").mkdir()
+        (self.models / "small" / "weights.npz").touch()
+        self.req("/settings", 200, cfg)

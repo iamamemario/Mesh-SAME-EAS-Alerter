@@ -25,7 +25,7 @@ sudo apt update && sudo apt install -y git
 ```
 
 ```sh
-git clone https://github.com/iamamemario/Meshtastic-SAME-EAS-Alerter.git && cd Meshtastic-SAME-EAS-Alerter
+git clone https://github.com/iamamemario/Mesh-SAME-EAS-Alerter.git && cd Mesh-SAME-EAS-Alerter
 ```
 
 ```sh
@@ -63,7 +63,7 @@ This takes a few minutes on a PC and can take an hour or more on a small Pi. Whe
 | Go back to the previous version | `sudo etc/pi/setup rollback` |
 | Add speech-to-text (64-bit, 2 GB memory, 8 GB disk) | `./install.sh --speech small` |
 
-Run the commands that start with `./`, `etc/` or `git` from the `Meshtastic-SAME-EAS-Alerter` folder.
+Run the commands that start with `./`, `etc/` or `git` from the `Mesh-SAME-EAS-Alerter` folder.
 
 ## If something is wrong
 

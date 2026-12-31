@@ -208,6 +208,20 @@ python3 sim/pi.py /path/to/raspios-trixie-arm64-lite.img
 
 Tested with the 2026-12-16 Lite image. The script builds a static ARM64 binary, copies the disk, configures the guest UART, boots the Pi 3B kernel and read-only root filesystem into a minimal shell and checks the simulated marine packet. It bypasses systemd and first-run setup. It uses no guest network or USB passthrough. Other image layouts may require changes to the boot filenames or serial console.
 
+## Validation
+
+MeshCore delivery and channel setup are tested against stand-in nodes over TCP and a virtual serial port, not a physical radio. The upstream beta passed 96 automated tests and 436 additional routing cases. Two of ten archived broadcasts yielded no recognizable start header. Physical SDRs, sustained Pi performance and end-to-end delivery over radio still need field validation.
+
+After `cargo build --release --locked`, run `python3 tests/alert_matrix.py` to verify phone policies with generated audio.
+
+These captures show channel messages in a debug build of the [Meshtastic Apple client](https://github.com/meshtastic/Meshtastic-Apple) with a simulated radio. No over-the-air transmission or phone notification was tested.
+
+<p>
+  <img src="../images/ios-alerts.png" width="42%" alt="Meshtastic on iOS showing a tornado watch and three warnings">
+  &nbsp;
+  <img src="../images/ios-tests.png" width="42%" alt="Meshtastic on iOS showing two weekly tests, one split across two messages">
+</p>
+
 ## Development
 
 Run `just check` or see [.github/workflows/check.yml](../.github/workflows/check.yml) for individual commands. Tests require Python 3 and curl. A loopback test emulates the radio config exchange, decodes a broadcast and checks the ntfy POST. Use `cargo audit` for RustSec dependency advisories.

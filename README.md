@@ -1,43 +1,24 @@
 # Meshtastic and MeshCore SAME EAS Alerter
 
-<p>
-  <a href="https://www.weather.gov/"><img src="https://upload.wikimedia.org/wikipedia/commons/f/ff/US-NationalWeatherService-Logo.svg" width="100" alt="National Weather Service"></a>
-  &nbsp;&nbsp;
-  <a href="https://www.fema.gov/emergency-managers/practitioners/integrated-public-alert-warning-system/public/emergency-alert-system"><img src="https://upload.wikimedia.org/wikipedia/commons/1/15/EAS_new.svg" width="120" alt="Emergency Alert System"></a>
-  &nbsp;&nbsp;
-  <a href="https://meshtastic.org/"><img src="https://github.com/meshtastic/design/blob/master/Meshtastic%20Powered%20Logo/M-POWERED.png?raw=true" width="100" alt="Meshtastic Powered"></a>
-</p>
+Listens to NOAA Weather Radio and sends weather and emergency alerts for your area to your **Meshtastic** or **MeshCore** mesh, or both. It works without internet once installed, and you set it up from a web page.
 
-Listen to NOAA Weather Radio, decode **Specific Area Message Encoding (SAME)** headers, and forward alerts for your area over Meshtastic, MeshCore or both. The Rust receiver can run offline. It can send the first packet as soon as it confirms the header, while the spoken bulletin is still playing.
-
-**[v0.9.0-beta.2 · Hardware beta](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/releases/tag/v0.9.0-beta.2)** · [Installation notes](etc/pi/README.md) · [Receiver reference](docs/receiver.md) · [Speech](speech/README.md) · [Changelog](CHANGELOG.md)
-
-**This fork adds MeshCore.** Release downloads come from the upstream project and support Meshtastic only. [Install from this fork](#install) for both.
-
-**Getting started** · Leave the dashboard on **Receive only** while you set up. Use `--simulate` for recordings. Keep your usual official alerts enabled alongside this beta.
-
-## On the receiving phone
+> **Beta.** Always keep another official way to receive warnings. MeshCore support has only been tested with an emulated node so far, not a real radio.
 
 <p>
-  <img src="images/ios-alerts.png" width="42%" alt="Meshtastic on iOS in dark mode showing a tornado watch, a severe thunderstorm warning, a flash flood warning and a flood warning">
+  <img src="images/mesh-setup.png" width="44%" alt="Setup page with both networks and channels read from each node">
   &nbsp;
-  <img src="images/ios-tests.png" width="42%" alt="Meshtastic on iOS in light mode showing two weekly tests, including a bulletin split across two messages">
+  <img src="images/critical-channels.png" width="50%" alt="Critical alerts with their own channels on each network">
 </p>
 
-**Left** · Four warnings and watches from archived broadcasts. **Right** · Two weekly tests, including a long bulletin that continues in a second packet.
+## What you need
 
-Captured in the iPhone Simulator using a debug build of the [Meshtastic Apple client](https://github.com/meshtastic/Meshtastic-Apple). The alerter decoded the recordings and generated the protobuf packets. A simulated radio supplied the sender and reception metadata to the app’s normal receive handler. These examples show channel messages. No over-the-air transmission or phone notification was tested.
-
-<details>
-<summary>Original coastal flood warning example</summary>
-
-![Coastal Flood Warning received over Meshtastic](images/Flood.jpg)
-
-</details>
+- **A computer** running Debian 12 or 13, Raspberry Pi OS or DietPi. Any Raspberry Pi or 64-bit PC, with 3 GB of free disk.
+- **A radio receiver:** an RTL-SDR USB stick with an antenna, or a weather radio or scanner plugged into a sound card.
+- **A mesh node** connected by USB or your network. A MeshCore node needs *companion* firmware for USB or WiFi. Bluetooth-only, repeater and room server firmware will not work.
 
 ## Install
 
-Works on a fresh **Debian 12 or 13**, **Raspberry Pi OS or Raspbian**, or **DietPi**, on 64-bit PCs and on 32-bit or 64-bit Raspberry Pis. You need an antenna and an RTL-SDR, compatible SoapySDR receiver or scanner audio input, plus about 3 GB of free disk.
+Run these one at a time.
 
 ```sh
 sudo apt update && sudo apt install -y git
@@ -51,82 +32,59 @@ git clone https://github.com/iamamemario/Meshtastic-SAME-EAS-Alerter.git && cd M
 ./install.sh
 ```
 
-The installer adds the system packages it needs, builds the receiver and starts it as a service that also runs at boot. It takes minutes on a PC and can take an hour or more on a small Pi. For a scanner on a sound card, use `./install.sh alsa`.
+Using a sound card instead of an RTL-SDR? Run `./install.sh alsa` as the last step.
 
-1. Open the printed HTTPS address on a phone or computer on the same trusted network. The certificate is self-signed, so expect a browser warning. Compare its fingerprint with the terminal before entering the pairing code. Keep the code private.
-2. Choose your input, station and six-digit [SAME area codes](data/us.csv). Leave **Mesh output** on **Receive only**. Press **Start receiver**, listen to the station and check reception during a scheduled test.
-3. To send live alerts, connect a configured Meshtastic or MeshCore node. See [Choose the mesh](#choose-the-mesh). Confirm the channel, area filters and phone policy before enabling delivery. Keep the dashboard and mesh node off the public internet.
+This takes a few minutes on a PC and can take an hour or more on a small Pi. When it finishes, it prints a web address and a pairing code. The alerter then starts by itself at every boot.
 
-**Speech recognition** is optional. Add it now or later with `./install.sh --speech small`. It needs a 64-bit system, 2 GB of memory and 8 GB of free disk. Alerts do not depend on it.
+## Set up
 
-**Update** with `git pull && ./install.sh`. Settings and recordings are kept. Schedule updates between alerts because a restart interrupts reception. See [platform notes, updates and rollback](etc/pi/README.md).
+1. **Open the printed address** on a phone or computer on the same network. Your browser will warn about the certificate, which is expected. Check that its fingerprint matches the one in the terminal, then enter the pairing code.
+2. **Choose your station and areas.** Pick your local [NOAA station](https://www.weather.gov/nwr/station_listing), or leave it on automatic. Enter the six-digit [codes for your counties](data/us.csv), such as `006085,006087`. Blank means everywhere.
+3. **Leave Mesh output on Receive only** and press **Start receiver**. Press play on the Monitor page and check that you hear the station clearly.
+4. **Connect your mesh.** Under **Settings → Delivery**, choose Meshtastic, MeshCore or both. Open that network's page, choose USB or TCP, then press **Load channels from node**.
+5. **Choose channels.** Select as many as you like.
+   - **Alert channels** get the alerts for your areas.
+   - **Test channels** get the weekly tests. Pick a private one to check that everything works.
+   - **Critical alerts**, a separate settings page, sends tornado, severe thunderstorm, flash flood and similar warnings to channels of their own *instead of* the usual ones. Leave it empty to use the usual channels.
+6. **Go live.** Under **Settings → Delivery**, set **Mesh output** to **Send alerts** and save. Wait for the next weekly test to arrive on your test channel.
 
-## Choose an input
+**Need a new channel?** Open **Add a channel to the node** on the network's page. Leave the key blank to create a private channel, and copy the key when it appears because it is shown only once. On MeshCore, a name starting with `#` makes a public channel.
 
-| Fresh installation | Command | Device selection |
-| --- | --- | --- |
-| RTL-SDR | `./install.sh` | USB index or unique serial. Choose a station or run the startup scan. |
-| SoapySDR, experimental | `./install.sh soapy` | Install [rx_fm](https://github.com/rxseger/rx_tools) and the appropriate driver first. Choose a fixed station. |
-| Scanner audio | `./install.sh alsa` | Choose the ALSA input, such as `plughw:1,0`. Tune the scanner manually. |
+## Everyday use
 
-Under **Settings → Receiver**, add a second physical receiver to listen on two frequencies continuously. Both inputs decode independently. Matching alerts share a delivery queue with duplicate suppression. The audio monitor follows the primary and switches to the backup if the primary goes quiet or stops.
+| To | Do this |
+|---|---|
+| Listen live and see alerts | Open the web address |
+| Find the address and pairing code again | `sudo etc/pi/setup start` |
+| See what it is doing | `journalctl -fu same-alerter` |
+| Stop it | `sudo systemctl stop same-alerter` |
+| Start it | `sudo systemctl start same-alerter` |
+| Update, keeping your settings | `git pull && ./install.sh` |
+| Go back to the previous version | `sudo etc/pi/setup rollback` |
+| Add speech-to-text (64-bit, 2 GB memory, 8 GB disk) | `./install.sh --speech small` |
 
-![Receiver settings showing RTL-SDR at 162.550 MHz and a second SoapySDR input at 162.425 MHz](images/receiver-settings.png)
+Run the commands that start with `./`, `etc/` or `git` from the `Meshtastic-SAME-EAS-Alerter` folder.
 
-A stalled input can reopen independently. Dashboard edits wait for active alert work to finish. Retuning affects only the changed input. After setup, the receiver uses the saved profile even if the web process fails.
+## If something is wrong
 
-## Choose the mesh
+| Problem | Try this |
+|---|---|
+| The build stops with `Killed` | The system ran out of memory. Add swap and run `./install.sh` again. |
+| `No supported devices found` | Unplug the RTL-SDR and plug it back in, and close other programs that use it. An RTL-SDR Blog V4 needs Debian 13 or a system based on it. |
+| Static or a weak station | Move the antenna near a window and choose your station instead of automatic. |
+| MeshCore radio unavailable | Check for USB or WiFi companion firmware. Over WiFi, close the MeshCore app, because the node allows one connection at a time. |
+| More than one USB device | Enter each radio's port, such as `/dev/serial/by-id/...`. List them with `ls /dev/serial/by-id/`. |
+| No alerts arrive | Check that **Mesh output** is on **Send alerts**, that your area codes are right, and that `timedatectl` shows the correct time. |
+| The web page no longer opens | The computer's address may have changed. Run `sudo etc/pi/setup web NEW_ADDRESS`, and reserve the address on your router. |
 
-Under **Settings → Delivery**, choose Meshtastic, MeshCore or both. Each radio connects by USB or TCP and works alone, so one that is unplugged does not hold up the other.
+Keep the web page and your mesh node off the public internet.
 
-<p>
-  <img src="images/mesh-setup.png" width="44%" alt="Setup with both networks and channels read from each node">
-  &nbsp;
-  <img src="images/critical-channels.png" width="50%" alt="Critical alerts with their own channels on each network">
-</p>
+## More detail
 
-- **Load channels from node** lists the channels by name. Select as many as you like for alerts and for tests.
-- **Critical alerts** has its own channels. Tornado, severe thunderstorm, flash flood and similar warnings go there instead of the usual channels. Select none to use the usual channels for everything.
-- **Add a channel to the node** writes a new channel to the first unused slot. A MeshCore name starting with `#` is a public hashtag channel. Leave the key blank on a private channel to generate one. It is shown once, so copy it then.
+- [Installation notes](etc/pi/README.md): supported systems, DietPi, two receivers, updates
+- [Receiver reference](docs/receiver.md): MeshCore, phone notifications, area routes, command line, testing without a radio
+- [Speech recognition](speech/README.md) · [Changelog](CHANGELOG.md)
 
-A MeshCore node needs **companion** firmware for USB or WiFi. Bluetooth-only, repeater and room server firmware do not work. MeshCore has been tested only with an emulated node. See [MeshCore](docs/receiver.md#meshcore).
-
-## What reaches a phone?
-
-Meshtastic `ALERT_APP` packets can trigger urgent phone notifications. A successful local write does not confirm delivery to each node.
-
-| Policy | First packet of a supported, active alert |
-| --- | --- |
-| **Critical only** (default) | Urgent notification for [selected event codes](docs/receiver.md#phone-alerts), including tornado, severe thunderstorm and flash flood warnings |
-| **All real alerts** | Also permits supported watches and other warnings on the urgent port |
-| **Off** | Ordinary text only |
-
-Tests are ignored unless a test channel is configured. Test packets, statements, follow-up fragments and transcripts always use ordinary text. Keep the receiver clock accurate. SAME headers contain no year or authentication, so recorded warnings may appear current.
-
-The dashboard can show local captions, save alert WAVs and display packet activity. [WXWhisper](https://github.com/RCGV1/WXWhisper) speech recognition is optional. It can mishear locations, times and cancellations. Speech never decides whether to issue an alert. Routine forecasts and [Canadian Coast Guard marine monitoring](docs/receiver.md#canadian-coast-guard) stay local.
-
-### Forward speech as text
-
-In **Settings → Speech**, turn on **Forward alert transcripts as text** and choose **Transcript length**. Forwarding starts off. Enable **Send first stable sentence early** for one provisional text while speech is still on air. It requires two matching decodes and can still be wrong. **Full** numbers all parts and prefers sentence boundaries. **Concise** sends at most two unverified excerpts. The complete transcript stays available locally in either mode. See [transcript forwarding](docs/receiver.md#transcript-forwarding) for limits and command-line options.
-
-## Try it without hardware
-
-With stable Rust, Cargo and Python 3 installed, run from the repository root.
-
-```sh
-python3 sim/player.py --marine --noise 180 --fast --timings
-```
-
-Expect a simulated Required Weekly Test on channel 2. To replay your own mono 16-bit PCM WAV, run `python3 sim/player.py --wav bulletin.wav`. The player always selects simulation mode.
-
-For direct USB serial, TCP, options for meshtasticd, geographic routes and packet formatting, see the [receiver reference](docs/receiver.md). The standalone CLI can open a radio automatically. Always pass `--simulate` when testing outside the player.
-
-## Validation and support
-
-MeshCore delivery and channel setup are tested against stand-in nodes over TCP and a virtual serial port, not a physical radio. The upstream beta passed 96 automated tests and 436 additional routing cases. Two of ten archived broadcasts yielded no recognizable start header. Pi OS tests used an ARM64 guest with stand-in capture drivers. Physical SDRs, sustained Pi performance and end-to-end delivery over radio still need field validation.
-
-Run `just check` for the core checks. Run `speech/setup --check` for the pinned speech worker. After `cargo build --release --locked`, run `python3 tests/alert_matrix.py` to verify phone policies with generated audio.
-
-[Report an issue](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter/issues) with the version, OS, input type and sanitized logs. Omit pairing codes, keys, private addresses and personal recordings.
+This is a fork of [RCGV1/Meshtastic-SAME-EAS-Alerter](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter) that adds MeshCore. The original project's downloads do not include it.
 
 [GPLv3](LICENSE) · Independent project. Meshtastic® is a registered trademark of Meshtastic LLC. MeshCore is a separate project. NOAA and the National Weather Service do not endorse this software.

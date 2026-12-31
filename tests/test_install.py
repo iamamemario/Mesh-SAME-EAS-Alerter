@@ -18,7 +18,8 @@ class Install(unittest.TestCase):
             (release / APP).write_text("#!/bin/sh\n")
             subprocess.run([PACKAGE, release, out, "off"], check=True)
             files = {p.name for p in out.iterdir()}
-            self.assertLessEqual({APP, "setup", "same-receiver", "same-alerter.env", "same-alerter.service"}, files)
+            self.assertLessEqual({APP, "setup", "same-receiver", "same-alerter.env", "same-alerter.service", "LICENSE", "SOURCE.txt"}, files)
+            self.assertIn("Commit: ", (out / "SOURCE.txt").read_text())
             self.assertFalse(files & {"models", "wxwhisper", "models.sha256"})
             sums = (out / "SHA256SUMS").read_text()
             for name in (APP, "setup", "same-receiver"):

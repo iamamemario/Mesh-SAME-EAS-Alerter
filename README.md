@@ -2,7 +2,15 @@
 
 Listens to NOAA Weather Radio and sends weather and emergency alerts for your area to your **Meshtastic** or **MeshCore** mesh, or both. It works without internet once installed, and you set it up from a web page.
 
-> **Beta.** Always keep another official way to receive warnings. MeshCore support has only been tested with an emulated node so far, not a real radio.
+> [!WARNING]
+> **Experimental software, intended for testing and hobby use. Do not rely on it for safety.**
+>
+> - It can miss, delay, repeat or garble alerts, or send wrong ones, without telling you.
+> - Never use it as your only or main source of warnings, or to protect life or property. Keep a certified weather radio, Wireless Emergency Alerts on your phone, or another official source.
+> - It is not an official alerting service, and is not approved by or connected with NOAA, the National Weather Service, FEMA or the FCC.
+> - MeshCore support has only been tested with an emulated node, not a real radio.
+>
+> There is **no warranty**, and you use it at your own risk. See [Disclaimer](#disclaimer).
 
 <p>
   <img src="images/mesh-setup.png" width="44%" alt="Setup page with both networks and channels read from each node">
@@ -85,6 +93,18 @@ Keep the web page and your mesh node off the public internet.
 - [Receiver reference](docs/receiver.md): MeshCore, phone notifications, area routes, command line, testing without a radio
 - [Speech recognition](speech/README.md) · [Changelog](CHANGELOG.md)
 
-This is a fork of [RCGV1/Meshtastic-SAME-EAS-Alerter](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter) that adds MeshCore. The original project's downloads do not include it.
+## Disclaimer
 
-[GPLv3](LICENSE) · Independent project. Meshtastic® is a registered trademark of Meshtastic LLC. MeshCore is a separate project. NOAA and the National Weather Service do not endorse this software.
+This software is provided "as is", without warranty of any kind, express or implied, including fitness for a particular purpose. To the extent permitted by applicable law, the authors, contributors and copyright holders are not liable for any damages arising from its use or from being unable to use it. That includes missed, late, false or incorrect alerts, injury, loss of life, property damage and loss of data.
+
+You are responsible for how you use it, including following the radio rules where you live, getting permission before sending alerts to a shared channel, and making sure nobody mistakes a test or replayed recording for a real warning. In an emergency, follow official instructions.
+
+Sections 15 and 16 of the [license](LICENSE) contain the full warranty disclaimer and limitation of liability. This section explains them and adds no restrictions to the rights the license gives you.
+
+## License
+
+Released under the [GNU General Public License, version 3](LICENSE).
+
+**Modified version.** This is a fork of [RCGV1/Meshtastic-SAME-EAS-Alerter](https://github.com/RCGV1/Meshtastic-SAME-EAS-Alerter) by Benjamin Faershtein and contributors. It was modified by iamamemario starting in December 2026 to add MeshCore, critical alert channels, channel setup from the web page and a new installer. See the [changelog](CHANGELOG.md) and commit history for details. The original project's downloads do not include these changes, and its author is not responsible for them.
+
+Independent project. Meshtastic® is a registered trademark of Meshtastic LLC. MeshCore is a separate project. NOAA and the National Weather Service do not endorse this software.

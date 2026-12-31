@@ -17,6 +17,16 @@ if (( ${#sizes[@]} )); then
 fi
 mkdir "$out"
 cp "$bin/Meshtastic-SAME-EAS-Alerter" etc/systemd/same-* etc/pi/{setup,README.md} LICENSE "$out/"
+# Anyone who receives this bundle must be able to get the source it was built from.
+commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+if [[ -n $(git status --porcelain --untracked-files=no 2>/dev/null) ]]; then commit+=" with local changes, which must be provided too"; fi
+cat >"$out/SOURCE.txt" <<TEXT
+Mesh-SAME-EAS-Alerter, a modified version of Meshtastic-SAME-EAS-Alerter.
+Released under the GNU General Public License, version 3, with no warranty. See LICENSE.
+
+Source: https://github.com/iamamemario/Mesh-SAME-EAS-Alerter
+Commit: $commit
+TEXT
 if (( ${#sizes[@]} )); then
     cp "$bin/wxwhisper" speech/pi_bench.py speech/live_bench.py "$out/"
     mkdir -p "$out"/{licenses,models}
@@ -36,7 +46,7 @@ hash_files() {
 if (( ${#sizes[@]} )); then
     chmod +x pi_bench.py live_bench.py wxwhisper
     hash_files models/places.json.gz models/*/* >models.sha256
-    hash_files Meshtastic-SAME-EAS-Alerter wxwhisper setup same-* pi_bench.py live_bench.py models.sha256 licenses/* >SHA256SUMS
+    hash_files Meshtastic-SAME-EAS-Alerter wxwhisper setup same-* LICENSE SOURCE.txt pi_bench.py live_bench.py models.sha256 licenses/* >SHA256SUMS
 else
-    hash_files Meshtastic-SAME-EAS-Alerter setup same-* >SHA256SUMS
+    hash_files Meshtastic-SAME-EAS-Alerter setup same-* LICENSE SOURCE.txt >SHA256SUMS
 fi

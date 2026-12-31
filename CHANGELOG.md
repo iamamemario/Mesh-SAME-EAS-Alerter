@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## Unreleased · December 2026
+
+Changes made in the [Mesh-SAME-EAS-Alerter](https://github.com/iamamemario/Mesh-SAME-EAS-Alerter) fork. Entries for v0.9.0-beta.2 and earlier are from the original project.
 
 ### Installation
 

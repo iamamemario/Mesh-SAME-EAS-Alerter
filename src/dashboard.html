@@ -156,6 +156,9 @@ audio{max-width:100%}
 .save{padding:11px 16px}
 }
 .setting.inactive{display:none}
+.caution{max-width:760px;margin:0 auto 14px;padding:16px 22px;border:1px solid var(--amber);border-radius:13px;line-height:1.5}
+.caution strong{color:var(--amber)}
+.caution p{margin-top:6px;font-size:14px}
 #inputs{white-space:pre-wrap;color:var(--sky);margin:10px 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;justify-self:end;justify-content:flex-end}
 .wide .chips{justify-self:stretch;justify-content:flex-start}
@@ -575,6 +578,7 @@ function editSettings(wizard){
   const all=management.schema.flatMap(group=>group[1]);
   const groups=wizard?[['1 · Station',basics],['2 · Mesh delivery',delivery],['3 · Critical alerts',urgent],['4 · Speech and recording',['SAME_MODEL','FORECAST_SECONDS','RECORD_ALERTS']]].map(([label,list])=>[label,list.map(k=>all.find(f=>f[0]===k))]):management.schema;
   form.innerHTML='<div class="row settingsHead"><h2>'+(wizard?'Set up receiver':'Settings')+'</h2><button id="logout" class="right">Sign out</button></div>'+
+    (wizard?'<div class="caution" role="note"><strong>For testing and hobby use. Do not rely on it for safety.</strong><p>It can miss, delay or garble alerts, or send wrong ones, without telling you. Always keep an official source of warnings, such as a certified weather radio. No warranty. Use at your own risk.</p></div>':'')+
     '<div class="optionsLayout'+(wizard?' wizard':'')+'"><aside><select id="category" aria-label="Settings category">'+groups.map(([label],i)=>'<option value="'+i+'">'+label+'</option>').join('')+'</select>'+
     '<div class="find"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search settings"></div>'+
     '<div id="jump">'+groups.map(([label],i)=>'<button type="button" data-group="'+i+'">'+label+'</button>').join('')+'</div></aside>'+

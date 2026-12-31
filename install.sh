@@ -80,6 +80,17 @@ else
     user() { "$@"; }
 fi
 
+warning() {
+    cat <<'TEXT'
+
+WARNING: Experimental software for testing and hobby use. Do not rely on it for safety.
+It can miss, delay or garble alerts, or send wrong ones, without telling you.
+Always keep an official source of warnings, such as a certified weather radio.
+There is no warranty, and you use it at your own risk. See README.md and LICENSE.
+TEXT
+}
+warning
+
 step "Checking space"
 user mkdir -p target/tmp
 need=3
@@ -145,5 +156,6 @@ else
     step "Installing"
 fi
 root ./setup start "${backend:-rtl}"
+warning
 rm -rf ../bundle
 if [[ $speech != off ]]; then echo "Choose the speech model under Settings, Speech."; fi

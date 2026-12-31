@@ -7,6 +7,7 @@ Changes made in the [Mesh-SAME-EAS-Alerter](https://github.com/iamamemario/Mesh-
 ### Installation
 
 - `./install.sh` builds, installs and updates on Debian, Raspberry Pi OS, Raspbian and DietPi. It supports 64-bit PCs, and 32-bit and 64-bit ARM.
+- The installer and the first setup page show a short safety warning.
 - Speech recognition is now an optional part of a bundle. The dashboard refuses a speech model that is not installed.
 - On a system with several networks, the dashboard uses the address on the default route.
 

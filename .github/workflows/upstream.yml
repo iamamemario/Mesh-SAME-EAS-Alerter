@@ -1,0 +1,23 @@
+name: Upstream changes
+# Proposes new commits from the original project as a pull request. Never merges.
+on:
+  schedule:
+    - cron: "23 14 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+concurrency: upstream
+jobs:
+  propose:
+    if: github.repository_owner != 'RCGV1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+      - run: scripts/check-upstream.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

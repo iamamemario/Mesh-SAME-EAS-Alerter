@@ -208,6 +208,10 @@ python3 sim/pi.py /path/to/raspios-trixie-arm64-lite.img
 
 Tested with the 2026-12-16 Lite image. The script builds a static ARM64 binary, copies the disk, configures the guest UART, boots the Pi 3B kernel and read-only root filesystem into a minimal shell and checks the simulated marine packet. It bypasses systemd and first-run setup. It uses no guest network or USB passthrough. Other image layouts may require changes to the boot filenames or serial console.
 
+## Upstream changes
+
+This fork checks the original project every Monday and opens a pull request when it has new commits. Nothing is merged automatically. Start a check by hand under **Actions → Upstream changes → Run workflow**. Merge with **Create a merge commit** after the checks pass. This needs **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
 ## Validation
 
 MeshCore delivery and channel setup are tested against stand-in nodes over TCP and a virtual serial port, not a physical radio. The upstream beta passed 96 automated tests and 436 additional routing cases. Two of ten archived broadcasts yielded no recognizable start header. Physical SDRs, sustained Pi performance and end-to-end delivery over radio still need field validation.
